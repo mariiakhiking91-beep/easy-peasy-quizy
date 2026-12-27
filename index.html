@@ -28,7 +28,7 @@ td input{width:70px;padding:6px;margin:4px 4px 0 0}td button{padding:6px 10px}
 .demo-ans-box{background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.35);border-radius:16px;padding:14px 20px;margin:12px auto;color:#ffd166;font-size:clamp(1.2rem,2.5vw,1.8rem);font-weight:700}
 .demo-title{font-size:clamp(1.6rem,3.2vw,2.4rem);font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-bottom:20px;color:#ffd166}
 
-</style></head><body><canvas id="snow"></canvas><main><h1>НОВОГОДНИЙ КВИЗ</h1><div id="app">Загрузка…</div></main>
+</style></head><body><canvas id="snow"></canvas><canvas id="snowmanCanvas" style="position:fixed;inset:0;pointer-events:none;z-index:4;display:none"></canvas><main><h1>НОВОГОДНИЙ КВИЗ</h1><div id="app">Загрузка…</div></main>
 <script>
 const app=document.getElementById('app'),main=document.querySelector('main');
 let S=null,ui={v:'menu'},es=null,pending=false,animDone='',inv=[],tf={name:'',size:''},myAns=null,ansKey='';
@@ -194,7 +194,7 @@ boot();
 
 /* --- 3D-СНЕГОВИК --- */
 const smCv = document.getElementById('snowmanCanvas');
-const smCtx = smCv.getContext('2d');
+const smCtx = smCv ? smCv.getContext('2d') : null;
 let smMode = 'none'; // 'walk', 'medal', 'none'
 let smState = {
   x: 120, dir: 1, action: 'walk', actTimer: 0,
