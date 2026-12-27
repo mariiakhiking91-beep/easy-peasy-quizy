@@ -48,7 +48,7 @@ function render(force){
  if(!force&&a&&/INPUT|TEXTAREA/.test(a.tagName)&&app.contains(a)){pending=true;return}
  pending=false;
  const h1=document.querySelector('h1');
- if(S.role==='demo'&&S.game&&S.game.phase==='q'&&S.game.qi>=0){if(h1)h1.style.display='none'}
+ if(S.role==='demo'){if(h1)h1.style.display='none'}
  else{if(h1)h1.style.display=''}
  main.style.maxWidth=(S.role==='owner'&&S.game)?'1100px':S.role==='demo'?'1140px':'640px';
  if(S.role!=='demo')setSnowmanMode('none');
@@ -366,24 +366,43 @@ function drawMedal(ctx, cx, cy, bounce=0){
   ctx.restore();
 }
 
+
+function drawStickArm(ctx, x1, y1, x2, y2, bendDir=1){
+  ctx.save();
+  ctx.strokeStyle = '#1c1917';
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const midX = (x1 + x2)/2 + (y2 - y1)*0.22*bendDir;
+  const midY = (y1 + y2)/2 - (x2 - x1)*0.22*bendDir;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.quadraticCurveTo(midX, midY, x2, y2);
+  ctx.stroke();
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(midX, midY);
+  ctx.lineTo(midX + (y2 - y1)*0.16*bendDir, midY - (x2 - x1)*0.16*bendDir);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function animateSnowman(){
-  if(smMode !== 'none' && smCv && smCv.width){
+  if(smMode !== 'none' && smCv && smCv.width && smCtx){
     smCtx.clearRect(0, 0, smCv.width, smCv.height);
     const groundY = smCv.height - 24;
 
     if(smMode === 'walk'){
-      // Режим прогулки и стука в экран
       smState.actTimer++;
       if(smState.action === 'walk'){
-        smState.walkTime += 0.08;
-        smState.x += smState.dir * 1.5;
-        // Разворот у краёв экрана
+        // Шаг в стиле Олафа (энергичный, живой)
+        smState.walkTime += 0.11;
+        smState.x += smState.dir * 1.6;
         const margin = 120;
         if(smState.x > smCv.width - margin){ smState.dir = -1; smState.x = smCv.width - margin; }
         if(smState.x < margin){ smState.dir = 1; smState.x = margin; }
 
-        // Случайная остановка для стука
-        if(smState.actTimer > 280 && Math.random() < 0.012){
+        if(smState.actTimer > 260 && Math.random() < 0.015){
           smState.action = 'knock';
           smState.actTimer = 0;
           smState.knockCount = 0;
@@ -401,129 +420,164 @@ function animateSnowman(){
         }
       }
 
-      const bob = smState.action === 'walk' ? Math.sin(smState.walkTime * 2) * 4 : 0;
-      const tilt = smState.action === 'walk' ? Math.sin(smState.walkTime) * 0.06 * smState.dir : 0;
+      // Пружинистый шаг Олафа (bobbing и покачивание тела в такт шагу)
+      const wPhase = smState.walkTime;
+      const isWalking = smState.action === 'walk';
+      const bodyBob = isWalking ? Math.abs(Math.sin(wPhase * 2)) * 6 : 0;
+      const bodyTilt = isWalking ? Math.sin(wPhase) * 0.09 * smState.dir : 0;
       const bx = smState.x;
       const by = groundY;
 
-      // Тень под снеговиком
+      // Тени под ножками и телом
       smCtx.save();
       smCtx.fillStyle = 'rgba(10, 22, 48, 0.45)';
       smCtx.beginPath();
-      smCtx.ellipse(bx, by - 4, 48, 14, 0, 0, Math.PI*2);
+      smCtx.ellipse(bx, by - 2, 44, 12, 0, 0, Math.PI*2);
       smCtx.fill();
       smCtx.restore();
 
+      // Маленькие белые круглые снежные ножки (перебирают при ходьбе)
+      if(isWalking){
+        const leftLegX = bx - 16 + Math.sin(wPhase) * 14 * smState.dir;
+        const leftLegLift = Math.max(0, Math.cos(wPhase)) * 10;
+        const rightLegX = bx + 16 - Math.sin(wPhase) * 14 * smState.dir;
+        const rightLegLift = Math.max(0, -Math.cos(wPhase)) * 10;
+
+        drawSnowSphere(smCtx, leftLegX, by - 12 - leftLegLift, 13);
+        drawSnowSphere(smCtx, rightLegX, by - 12 - rightLegLift, 13);
+      } else {
+        drawSnowSphere(smCtx, bx - 14, by - 12, 13);
+        drawSnowSphere(smCtx, bx + 14, by - 12, 13);
+      }
+
       smCtx.save();
-      smCtx.translate(bx, by);
-      smCtx.rotate(tilt);
+      smCtx.translate(bx, by - 10 - bodyBob);
+      smCtx.rotate(bodyTilt);
 
       // Нижний ком
-      drawSnowSphere(smCtx, 0, -42 + bob*0.4, 44);
+      drawSnowSphere(smCtx, 0, -36, 42);
       // Средний ком
-      drawSnowSphere(smCtx, 0, -100 + bob*0.7, 34);
+      drawSnowSphere(smCtx, 0, -90, 32);
       // Пуговицы-угольки
-      drawCoalEye(smCtx, 0, -96 + bob*0.7, 3.2);
-      drawCoalEye(smCtx, 0, -82 + bob*0.7, 3.2);
+      drawCoalEye(smCtx, 0, -88, 3.2);
+      drawCoalEye(smCtx, 0, -74, 3.2);
 
-      // Руки-варежки
+      // Черные руки-веточки с зелеными варежками
       if(smState.action === 'knock'){
-        // Правая рука тянется вперед и стучит по стеклу
-        const knockReach = Math.sin(smState.knockPhase) * 14;
-        drawMitten(smCtx, -38, -94 + bob*0.7, 13, -0.3);
-        drawMitten(smCtx, 16 + knockReach, -112 + bob*0.7, 16 + (knockReach>6?2:0), 0.2);
-        // Звуковая волна / стук в стекло
-        if(knockReach > 10){
+        const knockReach = Math.sin(smState.knockPhase) * 16;
+        // Левая рука спокойно сбоку
+        drawStickArm(smCtx, -28, -90, -48, -92, -1);
+        drawMitten(smCtx, -52, -92, 13, -0.3);
+        // Правая рука вытягивается вперед и стучит
+        const handX = 22 + knockReach;
+        const handY = -106;
+        drawStickArm(smCtx, 26, -90, handX, handY, 1);
+        drawMitten(smCtx, handX + 8, handY, 15 + (knockReach > 8 ? 2 : 0), 0.2);
+        // Звуковая волна стука о стекло
+        if(knockReach > 11){
           smCtx.save();
-          smCtx.strokeStyle = 'rgba(255,255,255,0.7)';
+          smCtx.strokeStyle = 'rgba(255,255,255,0.75)';
           smCtx.lineWidth = 2.5;
           smCtx.beginPath();
-          smCtx.arc(38, -112 + bob*0.7, 12, -0.6, 0.6);
+          smCtx.arc(handX + 18, handY, 12, -0.6, 0.6);
           smCtx.stroke();
           smCtx.beginPath();
-          smCtx.arc(44, -112 + bob*0.7, 18, -0.6, 0.6);
+          smCtx.arc(handX + 24, handY, 18, -0.6, 0.6);
           smCtx.stroke();
           smCtx.restore();
         }
       } else {
-        const handSwing = Math.sin(smState.walkTime) * 10;
-        drawMitten(smCtx, -38, -94 + handSwing + bob*0.7, 13, -0.2);
-        drawMitten(smCtx, 38, -94 - handSwing + bob*0.7, 13, 0.2);
+        // Разведение и взмах ручками-палочками при ходьбе как у Олафа
+        const armSwing = Math.sin(wPhase) * 16;
+        const leftHandX = -52 - (smState.dir < 0 ? armSwing : -armSwing)*0.2;
+        const leftHandY = -92 + armSwing;
+        const rightHandX = 52 + (smState.dir > 0 ? armSwing : -armSwing)*0.2;
+        const rightHandY = -92 - armSwing;
+
+        drawStickArm(smCtx, -28, -90, leftHandX, leftHandY, -1);
+        drawMitten(smCtx, leftHandX - 6, leftHandY, 13, -0.25 - armSwing*0.02);
+
+        drawStickArm(smCtx, 28, -90, rightHandX, rightHandY, 1);
+        drawMitten(smCtx, rightHandX + 6, rightHandY, 13, 0.25 + armSwing*0.02);
       }
 
-      // Голова
-      const headY = -148 + bob;
-      drawSnowSphere(smCtx, 0, headY, 26);
+      // Голова с олафовским задорным покачиванием
+      const headTilt = isWalking ? Math.sin(wPhase + 0.4) * 0.08 * smState.dir : 0;
+      smCtx.save();
+      smCtx.translate(0, -134);
+      smCtx.rotate(headTilt);
 
-      // Глазки и нос
+      drawSnowSphere(smCtx, 0, 0, 26);
+
       const faceDir = smState.action === 'knock' ? 0 : smState.dir;
       if(faceDir === 0){
-        // Смотрит прямо в экран
-        drawCoalEye(smCtx, -9, headY - 4, 3.2);
-        drawCoalEye(smCtx, 9, headY - 4, 3.2);
-        drawCarrot(smCtx, 0, headY + 3, 22, 6, 0.3);
-        // Улыбка из точек
+        drawCoalEye(smCtx, -9, -4, 3.2);
+        drawCoalEye(smCtx, 9, -4, 3.2);
+        drawCarrot(smCtx, 0, 3, 22, 6, 0.3);
         for(let dx of [-8, -4, 0, 4, 8]){
-          drawCoalEye(smCtx, dx, headY + 12 - Math.abs(dx)*0.3, 1.6);
+          drawCoalEye(smCtx, dx, 12 - Math.abs(dx)*0.3, 1.6);
         }
       } else {
-        // Смотрит по направлению движения
         const ex = faceDir * 7;
-        drawCoalEye(smCtx, ex - 4, headY - 4, 3.2);
-        drawCoalEye(smCtx, ex + 10, headY - 4, 3);
-        drawCarrot(smCtx, ex + 6, headY + 3, 26, 6, faceDir);
+        drawCoalEye(smCtx, ex - 4, -4, 3.2);
+        drawCoalEye(smCtx, ex + 10, -4, 3);
+        drawCarrot(smCtx, ex + 6, 3, 26, 6, faceDir);
         for(let step=0; step<4; step++){
-          drawCoalEye(smCtx, ex - 2 + step*4*faceDir, headY + 12 - step*0.8, 1.6);
+          drawCoalEye(smCtx, ex - 2 + step*4*faceDir, 12 - step*0.8, 1.6);
         }
       }
 
       // Красное ведро на голове
-      drawBucket(smCtx, 0, headY - 22, 42, 32, 38, (faceDir === 0 ? 0.02 : 0.08 * smState.dir));
+      drawBucket(smCtx, 0, -22, 42, 32, 38, (faceDir === 0 ? 0.02 : 0.08 * smState.dir));
 
       smCtx.restore();
+      smCtx.restore();
+
     } else if(smMode === 'medal'){
-      // Режим гордого снеговика с медалью
       smState.medalTime += 0.04;
       const bx = Math.min(Math.max(smState.x, 110), smCv.width * 0.22);
       const by = groundY;
       const breathe = Math.sin(smState.medalTime * 2) * 3;
 
-      // Тень
       smCtx.save();
       smCtx.fillStyle = 'rgba(10, 22, 48, 0.5)';
       smCtx.beginPath();
-      smCtx.ellipse(bx, by - 4, 52, 15, 0, 0, Math.PI*2);
+      smCtx.ellipse(bx, by - 2, 48, 13, 0, 0, Math.PI*2);
       smCtx.fill();
       smCtx.restore();
 
+      // Ножки на месте
+      drawSnowSphere(smCtx, bx - 14, by - 12, 13);
+      drawSnowSphere(smCtx, bx + 14, by - 12, 13);
+
       smCtx.save();
-      smCtx.translate(bx, by);
+      smCtx.translate(bx, by - 10);
 
       // Нижний ком
-      drawSnowSphere(smCtx, 0, -44 + breathe*0.3, 46);
+      drawSnowSphere(smCtx, 0, -38 + breathe*0.3, 44);
       // Средний ком
-      drawSnowSphere(smCtx, 0, -104 + breathe*0.6, 36);
-      // Пуговица снизу
-      drawCoalEye(smCtx, 0, -84 + breathe*0.6, 3.2);
+      drawSnowSphere(smCtx, 0, -94 + breathe*0.6, 34);
+      drawCoalEye(smCtx, 0, -78 + breathe*0.6, 3.2);
 
       // Золотая медаль на шее
-      drawMedal(smCtx, 0, -108 + breathe*0.6, Math.sin(smState.medalTime*3)*2);
+      drawMedal(smCtx, 0, -100 + breathe*0.6, Math.sin(smState.medalTime*3)*2);
 
-      // Варежки показывают на медаль обеими руками с гордостью!
+      // Черные веточки и зеленые варежки указывают на медаль
       const wBounce = Math.sin(smState.medalTime*4)*3;
-      drawMitten(smCtx, -28, -104 + breathe*0.6 + wBounce, 14, 0.7);
-      drawMitten(smCtx, 28, -104 + breathe*0.6 + wBounce, 14, -0.7);
+      drawStickArm(smCtx, -28, -94 + breathe*0.6, -24, -100 + breathe*0.6 + wBounce, -1);
+      drawMitten(smCtx, -24, -100 + breathe*0.6 + wBounce, 14, 0.7);
 
-      // Голова (слегка приподнята от гордости)
-      const headY = -154 + breathe;
+      drawStickArm(smCtx, 28, -94 + breathe*0.6, 24, -100 + breathe*0.6 + wBounce, 1);
+      drawMitten(smCtx, 24, -100 + breathe*0.6 + wBounce, 14, -0.7);
+
+      // Голова
+      const headY = -142 + breathe;
       drawSnowSphere(smCtx, 0, headY, 27);
 
-      // Добрые глаза и морковка прямо в экран
       drawCoalEye(smCtx, -9, headY - 4, 3.2);
       drawCoalEye(smCtx, 9, headY - 4, 3.2);
       drawCarrot(smCtx, 0, headY + 3, 22, 6, 0.2);
 
-      // Довольная широкая улыбка
       for(let dx of [-10, -5, 0, 5, 10]){
         drawCoalEye(smCtx, dx, headY + 12 - Math.abs(dx)*0.4, 1.8);
       }
@@ -543,6 +597,7 @@ function animateSnowman(){
   }
   requestAnimationFrame(animateSnowman);
 }
+
 animateSnowman();
 
 const cv=document.getElementById('snow'),g2=cv.getContext('2d');let f=[];
