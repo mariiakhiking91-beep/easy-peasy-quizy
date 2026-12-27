@@ -51,7 +51,7 @@ function boardRows(){
 function gview(token){
   if(!game)return null;
   const rd=game.quiz.rounds[game.ri];
-  const g={id:game.id,phase:game.phase,ri:game.ri,qi:game.qi,rounds:game.quiz.rounds.length,rname:rd.name,rnote:rd.note||'',qname:game.quiz.name,nq:rd.questions.length};
+  const g={id:game.id,phase:game.phase,ri:game.ri,qi:game.qi,rounds:game.quiz.rounds.length,now:Date.now(),ansStart:game.ansStart||Date.now(),rname:rd.name,rnote:rd.note||'',qname:game.quiz.name,nq:rd.questions.length};
   if(game.phase==='board'||game.phase==='final')g.board=boardRows();
   if(isOwner(token)){
     g.qs=rd.questions.map(q=>({q:q.q,max:q.max,a:q.a,opts:q.opts||[],img:q.img||null,aimg:q.aimg||null}));
@@ -185,7 +185,7 @@ const server=http.createServer(async(req,res)=>{
     const rd=game.quiz.rounds[game.ri],a=b.action;
     if(a==='next'&&game.phase==='q'&&game.qi+1<rd.questions.length)game.qi++;
     else if(a==='endRound'&&game.phase==='q')game.phase='roundEnd';
-    else if(a==='showAnswers'&&game.phase==='roundEnd')game.phase='answers';
+    else if(a==='showAnswers'&&game.phase==='roundEnd'){game.phase='answers';game.ansStart=Date.now()}
     else if(a==='showBoard'&&(game.phase==='roundEnd'||game.phase==='answers'))game.phase='board';
     else if(a==='nextRound'&&game.phase==='board'&&game.ri+1<game.quiz.rounds.length){game.ri++;game.qi=-1;game.phase='q'}
     else if(a==='finish'&&game.phase==='board'&&game.ri+1>=game.quiz.rounds.length)game.phase='final';

@@ -43,7 +43,7 @@ const $=id=>document.getElementById(id);
 function gate(){app.innerHTML=`<div class="card"><h3>Вход по приглашению</h3><input id="ic" placeholder="Код приглашения"><button onclick="enter()">Войти</button></div>`}
 async function enter(){const r=await post('/api/enter',{code:$('ic').value});if(!r.ok)return alert('Код неверный или уже использован');boot()}
 async function boot(){const r=await fetch('/api/me');if(r.status===401)return gate();inv=(await r.json()).invites;connect()}
-function connect(){if(es)es.close();es=new EventSource('/api/events');es.onmessage=e=>{S=JSON.parse(e.data);render()};es.onerror=()=>{if(es.readyState===2)boot()}}
+function connect(){if(es)es.close();es=new EventSource('/api/events');es.onmessage=e=>{S=JSON.parse(e.data);if(S.game)S.game.loc=Date.now();render()};es.onerror=()=>{if(es.readyState===2)boot()}}
 function render(force){
  if(!S)return;
  const a=document.activeElement;
@@ -161,8 +161,8 @@ function demoView(){
   return;
  }
  if(g.phase==='answers'){
-  setSnowmanMode('none');
-  app.innerHTML=`<div class="demo-stage" style="justify-content:flex-start"><div class="demo-card"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1}: ${E(g.rname)}</div><div class="demo-title">Ответы раунда</div>`+g.review.map((r,i)=>`<div class="qb" style="text-align:left;padding:16px;margin:14px 0"><div style="font-size:1.25rem;font-weight:700;text-transform:uppercase">${i+1}. ${E(r.q)}</div>${imgTag(r.img)}<div class="demo-ans-box" style="text-align:center">Ответ: ${E(r.a)}</div>${imgTag(r.aimg)}</div>`).join('')+`</div></div>`;
+  setSnowmanMode('none');const ai=ansIdx(g);
+  app.innerHTML=`<div class="demo-stage" style="justify-content:flex-start"><div class="demo-card"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1}: ${E(g.rname)}</div><div class="demo-title">Ответы раунда</div><div class="demo-sub" style="margin:0 0 8px">Вопрос ${ai+1} из ${g.review.length} · следующий через <span class="cd">${ansLeft(g)}</span> с</div>`+g.review.map((r,i)=>i!==ai?'':`<div class="qb" style="text-align:left;padding:16px;margin:14px 0"><div style="font-size:1.25rem;font-weight:700;text-transform:uppercase">${i+1}. ${E(r.q)}</div>${imgTag(r.img)}<div class="demo-ans-box" style="text-align:center">Ответ: ${E(r.a)}</div>${imgTag(r.aimg)}</div>`).join('')+`</div></div>`;
   return;
  }
  setSnowmanMode('medal');
@@ -178,7 +178,7 @@ function playerView(){
  <div class="card"><small>Команды</small>${S.teams.map(t=>`<div class="row"><span>${E(t.name)}</span><span>${t.size} чел.</span></div>`).join('')}</div><button class="s" onclick="showInv()">Мои приглашения</button><button class="s" onclick="logout()">Выйти</button>`}
 async function mkTeam(){const r=await post('/api/team/create',{name:tf.name,size:tf.size});if(!fail(r)){tf={name:'',size:''}}}
 function gamePlayer(){
- const g=S.game;let h='<div class="card">';
+ const g=S.game;const ai=g.phase==='answers'?ansIdx(g):0;let h='<div class="card">';
  if(g.out)h+=`<div class="q">Ваша команда не участвует в этой игре</div>`;
  else if(g.phase==='q'){
   h+=`<div class="tname">Команда «${E(g.team)}»</div><small>Раунд ${g.ri+1}: ${E(g.rname)}</small>`;
@@ -187,13 +187,21 @@ function gamePlayer(){
    h+=`<div class="q">${g.qi+1}. ${E(g.q)}</div>${imgTag(g.img)}<small>Максимум баллов: ${g.max}</small>${g.opts&&g.opts.length?g.opts.map((o,j)=>`<button class="${g.mine&&g.mine.startsWith('ABCDEF'[j]+') ')?'g':'s'}" style="display:block;width:100%;text-align:left;margin:8px 0" onclick="pickOpt(${j})">${'ABCDEF'[j]}) ${E(o)}</button>`).join('')+(g.mine!=null?'<div>Ответ принят — можно выбрать другой вариант</div>':''):`<textarea placeholder="Ответ команды" oninput="myAns=this.value">${E(myAns!==null?myAns:(g.mine??''))}</textarea><button class="g" onclick="sendAns()">Отправить ответ</button>${g.mine!=null?'<div>Ответ принят — можно изменить и отправить снова</div>':''}`}`}
  }
  else if(g.phase==='roundEnd')h+=`<div class="q">Раунд окончен </div><small>Ждём ответы…</small>`;
- else if(g.phase==='answers')h+=`<div class="q">Ответы раунда</div>`+g.review.map((r,i)=>`<div class="qb"><b>${i+1}. ${E(r.q)}</b>${imgTag(r.img)}<div class="ans">Ответ: ${E(r.a)}</div>${imgTag(r.aimg)}<small>Ваш ответ: ${r.mine==null?'—':E(r.mine)}</small></div>`).join('');
+ else if(g.phase==='answers')h+=`<div class="q">Ответы раунда</div><small>Вопрос ${ai+1} из ${g.review.length} · следующий через <span class="cd">${ansLeft(g)}</span> с</small>`+g.review.map((r,i)=>i!==ai?'':`<div class="qb"><b>${i+1}. ${E(r.q)}</b>${imgTag(r.img)}<div class="ans">Ответ: ${E(r.a)}</div>${imgTag(r.aimg)}<small>Ваш ответ: ${r.mine==null?'—':E(r.mine)}</small></div>`).join('');
  else h+=`<div class="q">${g.phase==='final'?'Итоги игры':'Турнирная таблица'}</div>${boardHTML(g.board,g.id+'-'+g.ri+'-'+g.phase)}${g.phase==='final'?'<button class="s" onclick="logout()">Выйти</button>':''}`;
  app.innerHTML=h+'</div>'}
 async function logout(){await post('/api/logout');if(es)es.close();es=null;S=null;ui={v:'menu'};gate()}
 async function pickOpt(j){fail(await post('/api/answer',{choice:j}))}
 async function sendAns(){const t=document.querySelector('textarea').value;const r=await post('/api/answer',{text:t});if(!fail(r))myAns=null}
 
+const ANS_MS=30000;
+function ansEl(g){return Math.max(0,(g.now-g.ansStart)+(Date.now()-g.loc))}
+function ansIdx(g){return Math.min(g.review.length-1,Math.floor(ansEl(g)/ANS_MS))}
+function ansLeft(g){const i=ansIdx(g);return i>=g.review.length-1?'—':Math.max(0,Math.ceil((ANS_MS*(i+1)-ansEl(g))/1000))}
+let lastAi=-1;
+setInterval(()=>{const g=S&&S.game;if(!g||g.phase!=='answers'||!g.review||S.role==='owner'){lastAi=-1;return}
+ const i=ansIdx(g);if(i!==lastAi){lastAi=i;render(true);return}
+ document.querySelectorAll('.cd').forEach(e=>e.textContent=ansLeft(g))},1000);
 try{}catch{}
 boot();
 
