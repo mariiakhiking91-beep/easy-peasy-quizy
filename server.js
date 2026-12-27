@@ -1,8 +1,7 @@
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const PORT=process.env.PORT||3000;
-const rooms={};
 const DATA=path.join(__dirname,'data.json');
-let db={users:{},invites:{}};
+let db={users:{},invites:{},teams:{},quizzes:{}};
 const {Pool}=require('pg');
 const pool=process.env.DATABASE_URL?new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false},max:3}):null;
 async function init(){
@@ -11,6 +10,7 @@ async function init(){
     const r=await pool.query("select v from kv where k='db'");
     if(r.rows[0])db=r.rows[0].v;
   }else{try{db=JSON.parse(fs.readFileSync(DATA,'utf8'))}catch{}}
+  db.users=db.users||{};db.invites=db.invites||{};db.teams=db.teams||{};db.quizzes=db.quizzes||{};
 }
 let chain=Promise.resolve();
 function save(){
@@ -20,33 +20,55 @@ function save(){
 }
 const OWNER_KEY=process.env.OWNER_KEY||'';
 const PER=3;
+const uid=()=>crypto.randomBytes(5).toString('hex');
 function newUser(){const token=crypto.randomBytes(16).toString('hex');const codes=[];
   for(let i=0;i<PER;i++){const c=crypto.randomBytes(5).toString('hex').toUpperCase();db.invites[c]={used:false};codes.push(c)}
   db.users[token]={codes};save();return token}
 function authed(req){const m=/(?:^|; )auth=([a-f0-9]+)/.exec(req.headers.cookie||'');return m&&db.users[m[1]]?m[1]:null}
+const isOwner=t=>!!t&&db.owner===t;
+const myTeam=t=>{for(const [id,x] of Object.entries(db.teams))if(x.by===t)return{id,...x};return null};
+const K=(r,q)=>r+'-'+q;
+let game=null;
+const clients=new Set();
 
-const rid=()=>crypto.randomBytes(6).toString('hex');
-function score(p){return Object.keys(p.marks).length}
-function board(r){return Object.entries(r.players).map(([id,p])=>({name:p.name,score:score(p)})).sort((a,b)=>b.score-a.score)}
-function view(r,role,pid){
-  const q=r.questions[r.idx];
-  const base={phase:r.phase,idx:r.idx,total:r.questions.length,code:r.code,count:Object.keys(r.players).length};
-  if(role==='host'){
-    base.q=q?q.q:null;base.a=q?q.a:null;
-    base.players=Object.entries(r.players).map(([id,p])=>({id,name:p.name,answer:p.answers[r.idx]??null,ok:!!p.marks[r.idx],score:score(p)}));
-    base.board=board(r);
-  }else{
-    const p=r.players[pid];if(!p)return{phase:'gone'};
-    base.q=q&&r.phase!=='lobby'?q.q:null;
-    base.mine=p.answers[r.idx]??null;base.score=score(p);base.name=p.name;
-    if(r.phase==='reveal'){base.a=q.a;base.ok=!!p.marks[r.idx]}
-    if(r.phase==='reveal'||r.phase==='end')base.board=board(r);
-  }
-  return base;
+function tot(tid,upto){let s=0;const p=game.pts[tid]||{};for(const k in p){const r=+k.split('-')[0];if(upto===undefined||r<upto)s+=p[k]}return s}
+function boardRows(){
+  const fin=game.phase==='final';
+  return game.teamIds.filter(id=>db.teams[id]).map(id=>({id,name:db.teams[id].name,score:fin?tot(id):tot(id,game.ri+1),prev:fin?tot(id):tot(id,game.ri)}));
 }
-function push(r){for(const c of r.clients){c.res.write('data: '+JSON.stringify(view(r,c.role,c.pid))+'\n\n')}}
-function body(req){return new Promise(ok=>{let d='';req.on('data',c=>{d+=c;if(d.length>2e5)req.destroy()});req.on('end',()=>{try{ok(JSON.parse(d||'{}'))}catch{ok({})}})})}
+function gview(token){
+  if(!game)return null;
+  const rd=game.quiz.rounds[game.ri];
+  const g={id:game.id,phase:game.phase,ri:game.ri,qi:game.qi,rounds:game.quiz.rounds.length,rname:rd.name,qname:game.quiz.name,nq:rd.questions.length};
+  if(game.phase==='board'||game.phase==='final')g.board=boardRows();
+  if(isOwner(token)){
+    g.qs=rd.questions.map(q=>({q:q.q,max:q.max,a:q.a}));
+    g.teams=game.teamIds.filter(id=>db.teams[id]).map(id=>({
+      id,name:db.teams[id].name,size:db.teams[id].size,
+      answers:rd.questions.map((q,i)=>(game.ans[id]||{})[K(game.ri,i)]??null),
+      pts:rd.questions.map((q,i)=>(game.pts[id]||{})[K(game.ri,i)]??null),
+      total:tot(id),roundPts:tot(id,game.ri+1)-tot(id,game.ri)}));
+  }else{
+    const t=myTeam(token);
+    if(!t||!game.teamIds.includes(t.id))g.out=true;
+    else{
+      g.team=t.name;
+      if(game.phase==='q'&&game.qi>=0){const q=rd.questions[game.qi];g.q=q.q;g.max=q.max;g.mine=(game.ans[t.id]||{})[K(game.ri,game.qi)]??null}
+    }
+  }
+  return g;
+}
+function view(token){
+  const o=isOwner(token);
+  const v={role:o?'owner':'player',teams:Object.entries(db.teams).map(([id,t])=>({id,name:t.name,size:t.size})),game:gview(token)};
+  if(o)v.quizzes=Object.entries(db.quizzes).map(([id,q])=>({id,name:q.name,total:q.total,rounds:q.rounds,ready:q.rounds.length===q.total&&q.rounds.every(r=>r.questions.length>0)}));
+  else{const t=myTeam(token);v.team=t?{id:t.id,name:t.name,size:t.size}:null}
+  return v;
+}
+function pushAll(){for(const c of clients){try{c.res.write('data: '+JSON.stringify(view(c.token))+'\n\n')}catch{}}}
+function body(req){return new Promise(ok=>{let d='';req.on('data',c=>{d+=c;if(d.length>3e5)req.destroy()});req.on('end',()=>{try{ok(JSON.parse(d||'{}'))}catch{ok({})}})})}
 const json=(res,o,s=200)=>{res.writeHead(s,{'Content-Type':'application/json'});res.end(JSON.stringify(o))};
+
 const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://x');
   if(req.method==='GET'&&u.pathname==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'index.html')))}
@@ -60,39 +82,85 @@ const server=http.createServer(async(req,res)=>{
   const me=authed(req);if(!me)return json(res,{error:'auth'},401);
   if(u.pathname==='/api/me')return json(res,{invites:db.users[me].codes.map(c=>({code:c,used:db.invites[c].used}))});
   if(u.pathname==='/api/events'){
-    const r=rooms[u.searchParams.get('code')];if(!r)return json(res,{error:'no room'},404);
-    const role=u.searchParams.get('role'),pid=u.searchParams.get('pid');
-    if(role==='host'&&u.searchParams.get('token')!==r.token)return json(res,{error:'denied'},403);
-    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache',Connection:'keep-alive'});
-    const c={res,role,pid};r.clients.add(c);
-    res.write('data: '+JSON.stringify(view(r,role,pid))+'\n\n');
+    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache',Connection:'keep-alive','X-Accel-Buffering':'no'});
+    const c={res,token:me};clients.add(c);
+    res.write('data: '+JSON.stringify(view(me))+'\n\n');
     const ka=setInterval(()=>res.write(': ka\n\n'),20000);
-    req.on('close',()=>{clearInterval(ka);r.clients.delete(c)});return;
+    req.on('close',()=>{clearInterval(ka);clients.delete(c)});return;
   }
   if(req.method!=='POST')return json(res,{error:'nf'},404);
-  const b=await body(req);
-  if(u.pathname==='/api/create'){
-    const qs=(b.questions||[]).filter(x=>x&&x.q).slice(0,200).map(x=>({q:String(x.q).slice(0,500),a:String(x.a||'').slice(0,300)}));
-    if(!qs.length)return json(res,{error:'empty'},400);
-    let code;do{code=String(Math.floor(1000+Math.random()*9000))}while(rooms[code]);
-    rooms[code]={code,token:rid(),questions:qs,idx:-1,phase:'lobby',players:{},clients:new Set()};
-    return json(res,{code,token:rooms[code].token});
+  const b=await body(req);const owner=isOwner(me);
+  const bad=(m,s=400)=>json(res,{error:m},s);
+  const done=(o={})=>{pushAll();return json(res,{ok:1,...o})};
+  if((u.pathname.startsWith('/api/quiz')||u.pathname.startsWith('/api/game'))&&!owner)return bad('Только для ведущего',403);
+
+  switch(u.pathname){
+  case '/api/team/create':{
+    if(owner)return bad('Ведущий не создаёт команду');
+    if(game)return bad('Игра уже идёт');
+    if(myTeam(me))return bad('У вас уже есть команда');
+    const name=String(b.name||'').trim().slice(0,30),size=parseInt(b.size);
+    if(!name||!(size>=1&&size<=30))return bad('Введите название команды и число игроков (от 1 до 30)');
+    const ex=Object.values(db.teams).map(t=>t.size),all=[...ex,size];
+    if(Math.max(...all)-Math.min(...all)>1)return bad('Ошибка: в командах должно быть примерно поровну игроков (разница не больше 1). Сейчас есть команды на '+ex.join(', ')+' чел., а вы ввели '+size+'.');
+    db.teams[uid()]={name,size,by:me};save();return done();
   }
-  const r=rooms[b.code];if(!r)return json(res,{error:'no room'},404);
-  if(u.pathname==='/api/join'){
-    const name=String(b.name||'').trim().slice(0,24);if(!name)return json(res,{error:'name'},400);
-    const pid=rid();r.players[pid]={name,answers:{},marks:{}};push(r);return json(res,{pid});
+  case '/api/team/delete':{
+    const t=db.teams[b.id];if(!t)return bad('Команда не найдена');
+    if(!owner&&t.by!==me)return bad('Нельзя',403);
+    if(game)return bad('Игра уже идёт');
+    delete db.teams[b.id];save();return done();
   }
-  if(u.pathname==='/api/answer'){
-    const p=r.players[b.pid];if(!p||r.phase!=='question')return json(res,{error:'closed'},400);
-    p.answers[r.idx]=String(b.text||'').slice(0,300);push(r);return json(res,{ok:1});
+  case '/api/quiz/create':{
+    const name=String(b.name||'').trim().slice(0,60),n=parseInt(b.rounds);
+    if(!name||!(n>=1&&n<=20))return bad('Введите название квиза и число раундов (1–20)');
+    const id=uid();db.quizzes[id]={name,total:n,rounds:[]};save();return done({id});
   }
-  if(u.pathname==='/api/host'){
-    if(b.token!==r.token)return json(res,{error:'denied'},403);
-    if(b.action==='next'){if(r.idx+1>=r.questions.length){r.phase='end'}else{r.idx++;r.phase='question'}}
-    if(b.action==='reveal'&&r.phase==='question')r.phase='reveal';
-    if(b.action==='mark'){const p=r.players[b.pid];if(p){if(p.marks[r.idx])delete p.marks[r.idx];else p.marks[r.idx]=1}}
-    push(r);return json(res,{ok:1});
+  case '/api/quiz/delete':{delete db.quizzes[b.quizId];save();return done()}
+  case '/api/quiz/round':{
+    const qz=db.quizzes[b.quizId];if(!qz)return bad('Квиз не найден');
+    const name=String(b.name||'').trim().slice(0,60);
+    const qs=(Array.isArray(b.questions)?b.questions:[]).map(x=>({q:String(x.q||'').trim().slice(0,500),max:Math.min(1000,Math.max(1,parseInt(x.max)||1)),a:String(x.a||'').trim().slice(0,300)})).filter(x=>x.q);
+    if(!name)return bad('Введите название раунда');
+    if(!qs.length)return bad('Добавьте хотя бы один вопрос');
+    if(Number.isInteger(b.idx)&&qz.rounds[b.idx])qz.rounds[b.idx]={name,questions:qs};
+    else{if(qz.rounds.length>=qz.total)return bad('Все раунды уже созданы');qz.rounds.push({name,questions:qs})}
+    save();return done();
+  }
+  case '/api/quiz/round/delete':{
+    const qz=db.quizzes[b.quizId];if(!qz||!qz.rounds[b.idx])return bad('Не найдено');
+    qz.rounds.splice(b.idx,1);save();return done();
+  }
+  case '/api/game/start':{
+    const qz=db.quizzes[b.quizId];
+    if(!qz||qz.rounds.length!==qz.total||!qz.rounds.every(r=>r.questions.length))return bad('Квиз не готов: создайте все раунды');
+    if(game)return bad('Игра уже идёт');
+    const ids=Object.keys(db.teams);if(!ids.length)return bad('Нет команд');
+    game={id:uid(),quiz:JSON.parse(JSON.stringify(qz)),teamIds:ids,ri:0,qi:-1,phase:'q',ans:{},pts:{}};
+    return done();
+  }
+  case '/api/game':{
+    if(!game)return bad('Игры нет');
+    const rd=game.quiz.rounds[game.ri],a=b.action;
+    if(a==='next'&&game.phase==='q'&&game.qi+1<rd.questions.length)game.qi++;
+    else if(a==='endRound'&&game.phase==='q')game.phase='roundEnd';
+    else if(a==='showBoard'&&game.phase==='roundEnd')game.phase='board';
+    else if(a==='nextRound'&&game.phase==='board'&&game.ri+1<game.quiz.rounds.length){game.ri++;game.qi=-1;game.phase='q'}
+    else if(a==='finish'&&game.phase==='board'&&game.ri+1>=game.quiz.rounds.length)game.phase='final';
+    else if(a==='grade'&&(game.phase==='q'||game.phase==='roundEnd')){
+      const q=rd.questions[b.qi];if(!q||!game.teamIds.includes(b.teamId))return bad('Не найдено');
+      const p=Math.min(q.max,Math.max(0,parseInt(b.pts)||0));
+      (game.pts[b.teamId]=game.pts[b.teamId]||{})[K(game.ri,b.qi)]=p;
+    }
+    else if(a==='close')game=null;
+    return done();
+  }
+  case '/api/answer':{
+    const t=myTeam(me);
+    if(owner||!t||!game||!game.teamIds.includes(t.id)||game.phase!=='q'||game.qi<0)return bad('Сейчас отвечать нельзя');
+    (game.ans[t.id]=game.ans[t.id]||{})[K(game.ri,game.qi)]=String(b.text||'').slice(0,300);
+    return done();
+  }
   }
   json(res,{error:'nf'},404);
 });
