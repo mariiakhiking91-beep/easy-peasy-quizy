@@ -17,6 +17,17 @@ td input{width:70px;padding:6px;margin:4px 4px 0 0}td button{padding:6px 10px}
 .board{position:relative;margin-top:10px}.brow{position:absolute;left:0;right:0;height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:#ffffff26;border-radius:12px;transition:top .9s ease;font-size:1.1rem}
 .rk{font-style:normal;display:inline-block;width:28px;color:#ffd166;font-weight:700}
 .chip{display:inline-block;padding:4px 10px;border-radius:20px;background:#ffffff26;margin:3px}
+
+/* Режим презентации (демо) */
+.demo-stage{min-height:82vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:24px 16px;position:relative}
+.demo-meta{font-size:1rem;letter-spacing:.15em;text-transform:uppercase;color:#a8c0ea;margin-bottom:20px;opacity:.85}
+.demo-q{font-size:clamp(1.8rem, 4.2vw, 3.2rem);font-weight:700;line-height:1.25;letter-spacing:.02em;text-transform:uppercase;max-width:980px;margin:0 auto;text-shadow:0 2px 14px rgba(0,0,0,.4)}
+.demo-img{max-width:min(90vw,760px);max-height:48vh;border-radius:18px;margin:24px auto;box-shadow:0 8px 30px rgba(0,0,0,.5);display:block}
+.demo-sub{font-size:1.1rem;color:#ffd166;margin-top:22px;letter-spacing:.08em;font-weight:600}
+.demo-card{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:24px;padding:32px;width:100%;max-width:1040px;box-shadow:0 12px 40px rgba(0,0,0,.35);backdrop-filter:blur(10px)}
+.demo-ans-box{background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.35);border-radius:16px;padding:14px 20px;margin:12px auto;color:#ffd166;font-size:clamp(1.2rem,2.5vw,1.8rem);font-weight:700}
+.demo-title{font-size:clamp(1.6rem,3.2vw,2.4rem);font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-bottom:20px;color:#ffd166}
+
 </style></head><body><canvas id="snow"></canvas><main><h1>НОВОГОДНИЙ КВИЗ</h1><div id="app">Загрузка…</div></main>
 <script>
 const app=document.getElementById('app'),main=document.querySelector('main');
@@ -36,7 +47,10 @@ function render(force){
  const a=document.activeElement;
  if(!force&&a&&/INPUT|TEXTAREA/.test(a.tagName)&&app.contains(a)){pending=true;return}
  pending=false;
- main.style.maxWidth=(S.role==='owner'&&S.game)?'1100px':S.role==='demo'?'900px':'640px';
+ const h1=document.querySelector('h1');
+ if(S.role==='demo'&&S.game&&S.game.phase==='q'&&S.game.qi>=0){if(h1)h1.style.display='none'}
+ else{if(h1)h1.style.display=''}
+ main.style.maxWidth=(S.role==='owner'&&S.game)?'1100px':S.role==='demo'?'1140px':'640px';
  S.role==='owner'?ownerView():S.role==='demo'?demoView():playerView();
 }
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pending)render()},150));
@@ -121,15 +135,29 @@ function hostGame(){
 
 /* ---------- ИГРОК ---------- */
 function demoView(){
- const g=S.game;let h='<div class="card">';
- if(!g)h+=`<div class="q">Ждём начала игры…</div><div>${S.teams.map(t=>`<span class="chip">${E(t.name)}</span>`).join('')}</div>`;
- else if(g.phase==='q'){
-  h+=`<small>${E(g.qname)} · Раунд ${g.ri+1} из ${g.rounds}: ${E(g.rname)}</small>`;
-  h+=g.qi<0?`<div class="q">Ждём первый вопрос…</div>`:`<div class="q" style="font-size:2rem">${g.qi+1}. ${E(g.q)}</div>${imgTag(g.img)}<small>Максимум баллов: ${g.max}</small>`}
- else if(g.phase==='roundEnd')h+=`<div class="q">Раунд окончен</div><small>Ждём ответы…</small>`;
- else if(g.phase==='answers')h+=`<div class="q">Ответы раунда</div>`+g.review.map((r,i)=>`<div class="qb"><b>${i+1}. ${E(r.q)}</b>${imgTag(r.img)}<div class="ans">Ответ: ${E(r.a)}</div>${imgTag(r.aimg)}</div>`).join('');
- else h+=`<div class="q">${g.phase==='final'?'Итоги игры':'Турнирная таблица'}</div>${boardHTML(g.board,g.id+'-'+g.ri+'-'+g.phase)}`;
- app.innerHTML=h+'</div>'}
+ const g=S.game;
+ if(!g){
+  app.innerHTML=`<div class="demo-stage"><div class="demo-card"><div class="demo-title">Ждём начала игры</div><div style="margin-top:14px">${S.teams.map(t=>`<span class="chip" style="font-size:1.15rem;padding:8px 16px;margin:6px">${E(t.name)}</span>`).join('')||'<small>Команды пока собираются…</small>'}</div></div></div>`;
+  return;
+ }
+ if(g.phase==='q'){
+  if(g.qi<0){
+   app.innerHTML=`<div class="demo-stage"><div class="demo-card"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1} из ${g.rounds}</div><div class="demo-title">${E(g.rname)}</div><div class="demo-sub">Ведущий скоро включит первый вопрос</div></div></div>`;
+   return;
+  }
+  app.innerHTML=`<div class="demo-stage"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1}: ${E(g.rname)} · Вопрос ${g.qi+1} из ${g.nq}</div>${g.img?`<img src="/img/${g.img}" class="demo-img">`:''}<div class="demo-q">${E(g.q)}</div><div class="demo-sub">Максимум баллов: ${g.max}</div></div>`;
+  return;
+ }
+ if(g.phase==='roundEnd'){
+  app.innerHTML=`<div class="demo-stage"><div class="demo-card"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1}: ${E(g.rname)}</div><div class="demo-title">Раунд окончен</div><div class="demo-sub">Ведущий проверяет ответы…</div></div></div>`;
+  return;
+ }
+ if(g.phase==='answers'){
+  app.innerHTML=`<div class="demo-stage" style="justify-content:flex-start"><div class="demo-card"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1}: ${E(g.rname)}</div><div class="demo-title">Ответы раунда</div>`+g.review.map((r,i)=>`<div class="qb" style="text-align:left;padding:16px;margin:14px 0"><div style="font-size:1.25rem;font-weight:700;text-transform:uppercase">${i+1}. ${E(r.q)}</div>${imgTag(r.img)}<div class="demo-ans-box" style="text-align:center">Ответ: ${E(r.a)}</div>${imgTag(r.aimg)}</div>`).join('')+`</div></div>`;
+  return;
+ }
+ app.innerHTML=`<div class="demo-stage"><div class="demo-card"><div class="demo-title">${g.phase==='final'?'Итоги игры':'Турнирная таблица'}</div>${boardHTML(g.board,g.id+'-'+g.ri+'-'+g.phase)}</div></div>`;
+}
 function playerView(){
  if(ui.v==='invites')return invitesView();
  if(S.game)return gamePlayer();
