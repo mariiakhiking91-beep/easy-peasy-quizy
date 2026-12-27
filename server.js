@@ -92,10 +92,13 @@ const server=http.createServer(async(req,res)=>{
     const b=await body(req);const code=String(b.code||'').trim();let token;
     if(OWNER_KEY&&code===OWNER_KEY){if(!(db.owner&&db.users[db.owner])){db.owner=newUser();save()}token=db.owner}
     else if(DEMO_KEY&&code===DEMO_KEY){if(!(db.demo&&db.users[db.demo])){db.demo=crypto.randomBytes(16).toString('hex');db.users[db.demo]={codes:[]};save()}token=db.demo}
-    else{const inv=db.invites[code.toUpperCase()];if(!inv||inv.used)return json(res,{error:'bad'},403);inv.used=true;token=newUser()}
+    else{const inv=db.invites[code.toUpperCase()];if(!inv)return json(res,{error:'bad'},403);
+      if(inv.used){if(inv.user&&db.users[inv.user])token=inv.user;else return json(res,{error:'bad'},403)}
+      else{inv.used=true;token=newUser();inv.user=token;save()}}
     res.writeHead(200,{'Content-Type':'application/json','Set-Cookie':'auth='+token+'; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax'});
     return res.end('{"ok":1}');
   }
+  if(req.method==='POST'&&u.pathname==='/api/logout'){res.writeHead(200,{'Content-Type':'application/json','Set-Cookie':'auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'});return res.end('{"ok":1}')}
   const me=authed(req);if(!me)return json(res,{error:'auth'},401);
   if(u.pathname==='/api/me')return json(res,{invites:db.users[me].codes.map(c=>({code:c,used:db.invites[c].used}))});
   if(u.pathname==='/api/events'){

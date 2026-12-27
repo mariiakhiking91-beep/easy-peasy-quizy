@@ -17,8 +17,7 @@ td input{width:70px;padding:6px;margin:4px 4px 0 0}td button{padding:6px 10px}
 .board{position:relative;margin-top:10px}.brow{position:absolute;left:0;right:0;height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:#ffffff26;border-radius:12px;transition:top .9s ease;font-size:1.1rem}
 .rk{font-style:normal;display:inline-block;width:28px;color:#ffd166;font-weight:700}
 .chip{display:inline-block;padding:4px 10px;border-radius:20px;background:#ffffff26;margin:3px}
-#mus{position:fixed;right:12px;bottom:12px;z-index:6;width:46px;height:46px;border-radius:50%;padding:0;font-size:1.3rem;background:#ffffff33}
-</style></head><body><canvas id="snow"></canvas><button id="mus" onclick="toggleMusic()" title="Музыка">🔔</button><main><h1>НОВОГОДНИЙ КВИЗ</h1><div id="app">Загрузка…</div></main>
+</style></head><body><canvas id="snow"></canvas><main><h1>НОВОГОДНИЙ КВИЗ</h1><div id="app">Загрузка…</div></main>
 <script>
 const app=document.getElementById('app'),main=document.querySelector('main');
 let S=null,ui={v:'menu'},es=null,pending=false,animDone='',inv=[],tf={name:'',size:''},myAns=null,ansKey='';
@@ -69,7 +68,7 @@ function ownerView(){
  <button class="g" ${S.teams.length?'':'disabled'} onclick="go({v:'pick'})">🎮 Пригласить в игру</button></div>
  <div class="card"><h3>📚 Квизы</h3>${S.quizzes.map(q=>`<div class="row"><span>${E(q.name)} <small>(${q.rounds.length}/${q.total} раундов${q.ready?' · готов':''})</small></span><button class="s" onclick="go({v:'quiz',id:'${q.id}'})">Открыть</button></div>`).join('')||'<small>Квизов пока нет</small>'}
  <button class="g" onclick="go({v:'newquiz',name:'',n:3})">➕ Создать квиз</button></div>
- <button class="s" onclick="showInv()">🎟 Мои приглашения</button>`}
+ <button class="s" onclick="showInv()">🎟 Мои приглашения</button><button class="s" onclick="logout()">Выйти</button>`}
 async function delTeam(id){if(confirm('Удалить команду?'))fail(await post('/api/team/delete',{id}))}
 function newQuizView(){app.innerHTML=`<div class="card"><h3>➕ Новый квиз</h3><input placeholder="Название квиза" value="${E(ui.name)}" oninput="ui.name=this.value"><input type="number" min="1" max="20" placeholder="Количество раундов" value="${E(ui.n)}" oninput="ui.n=this.value"><button class="g" onclick="mkQuiz()">Далее</button><button class="s" onclick="go({v:'menu'})">← В главное меню</button></div>`}
 async function mkQuiz(){const r=await post('/api/quiz/create',{name:ui.name,rounds:ui.n});if(fail(r))return;go({v:'quiz',id:r.id})}
@@ -136,9 +135,9 @@ function playerView(){
  if(S.game)return gamePlayer();
  if(!S.team){
   app.innerHTML=`<div class="card"><h3>👥 Создать команду</h3><input placeholder="Название команды" value="${E(tf.name)}" oninput="tf.name=this.value"><input type="number" min="1" max="30" placeholder="Сколько человек в команде" value="${E(tf.size)}" oninput="tf.size=this.value"><button class="g" onclick="mkTeam()">Создать команду</button><small>В командах должно быть примерно поровну людей: разница не больше 1.</small></div>
-  ${S.teams.length?`<div class="card"><small>Уже созданные команды</small>${S.teams.map(t=>`<div class="row"><span>${E(t.name)}</span><span>${t.size} чел.</span></div>`).join('')}</div>`:''}<button class="s" onclick="showInv()">🎟 Мои приглашения</button>`;return}
+  ${S.teams.length?`<div class="card"><small>Уже созданные команды</small>${S.teams.map(t=>`<div class="row"><span>${E(t.name)}</span><span>${t.size} чел.</span></div>`).join('')}</div>`:''}<button class="s" onclick="showInv()">🎟 Мои приглашения</button><button class="s" onclick="logout()">Выйти</button>`;return}
  app.innerHTML=`<div class="card"><h3>🎁 Команда «${E(S.team.name)}»</h3><small>${S.team.size} чел.</small><div class="q">Ждём, когда ведущий пригласит в игру…</div><button class="s" onclick="delTeam('${S.team.id}')">Удалить команду</button></div>
- <div class="card"><small>Команды</small>${S.teams.map(t=>`<div class="row"><span>${E(t.name)}</span><span>${t.size} чел.</span></div>`).join('')}</div><button class="s" onclick="showInv()">🎟 Мои приглашения</button>`}
+ <div class="card"><small>Команды</small>${S.teams.map(t=>`<div class="row"><span>${E(t.name)}</span><span>${t.size} чел.</span></div>`).join('')}</div><button class="s" onclick="showInv()">🎟 Мои приглашения</button><button class="s" onclick="logout()">Выйти</button>`}
 async function mkTeam(){const r=await post('/api/team/create',{name:tf.name,size:tf.size});if(!fail(r)){tf={name:'',size:''}}}
 function gamePlayer(){
  const g=S.game;let h='<div class="card">';
@@ -151,24 +150,12 @@ function gamePlayer(){
  }
  else if(g.phase==='roundEnd')h+=`<div class="q">Раунд окончен 🏁</div><small>Ждём ответы…</small>`;
  else if(g.phase==='answers')h+=`<div class="q">✅ Ответы раунда</div>`+g.review.map((r,i)=>`<div class="qb"><b>${i+1}. ${E(r.q)}</b>${imgTag(r.img)}<div class="ans">Ответ: ${E(r.a)}</div>${imgTag(r.aimg)}<small>Ваш ответ: ${r.mine==null?'—':E(r.mine)}</small></div>`).join('');
- else h+=`<div class="q">${g.phase==='final'?'🏆 Итоги игры':'📊 Турнирная таблица'}</div>${boardHTML(g.board,g.id+'-'+g.ri+'-'+g.phase)}`;
+ else h+=`<div class="q">${g.phase==='final'?'🏆 Итоги игры':'📊 Турнирная таблица'}</div>${boardHTML(g.board,g.id+'-'+g.ri+'-'+g.phase)}${g.phase==='final'?'<button class="s" onclick="logout()">Выйти</button>':''}`;
  app.innerHTML=h+'</div>'}
+async function logout(){await post('/api/logout');if(es)es.close();es=null;S=null;ui={v:'menu'};gate()}
 async function sendAns(){const t=document.querySelector('textarea').value;const r=await post('/api/answer',{text:t});if(!fail(r))myAns=null}
 
 try{}catch{}
-const NT={C:261.63,D:293.66,E:329.63,F:349.23,G:392};
-const A=[['E',1],['E',1],['E',2],['E',1],['E',1],['E',2],['E',1],['G',1],['C',1.5],['D',.5],['E',4]];
-const B=[['F',1],['F',1],['F',1.5],['F',.5],['F',1],['E',1],['E',1],['E',.5],['E',.5],['E',1],['D',1],['D',1],['E',1],['D',2],['G',2]];
-const END=[['F',1],['F',1],['F',1.5],['F',.5],['F',1],['E',1],['E',1],['E',.5],['E',.5],['G',1],['G',1],['F',1],['D',1],['C',4]];
-const MEL=[...A,...B,...A,...END];
-let AC=null,master=null,musicOn=localStorage.m!=='0';
-function note(f,t,d){const g=AC.createGain();g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(1,t+0.02);g.gain.exponentialRampToValueAtTime(0.001,t+d*0.95);g.connect(master);
- [[f,'triangle',1],[f*2,'sine',.25]].forEach(([fr,ty,v])=>{const o=AC.createOscillator(),gg=AC.createGain();o.type=ty;o.frequency.value=fr;gg.gain.value=v;o.connect(gg);gg.connect(g);o.start(t);o.stop(t+d)})}
-function loopMusic(){let t=AC.currentTime+0.15;const bt=0.4;MEL.forEach(([n,b])=>{note(NT[n],t,b*bt);t+=b*bt});setTimeout(loopMusic,(t-AC.currentTime+1.2)*1000)}
-function startMusic(){if(AC||!musicOn)return;AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=0.05;master.connect(AC.destination);loopMusic()}
-function toggleMusic(){musicOn=!musicOn;localStorage.m=musicOn?'1':'0';if(musicOn){AC?AC.resume():startMusic()}else if(AC)AC.suspend();$('mus').textContent=musicOn?'🔔':'🔕'}
-$('mus').textContent=musicOn?'🔔':'🔕';
-document.addEventListener('pointerdown',()=>{if(!musicOn)return;if(!AC)startMusic();else if(AC.state==='suspended')AC.resume()});
 boot();
 const cv=document.getElementById('snow'),g2=cv.getContext('2d');let f=[];
 function rs(){cv.width=innerWidth;cv.height=innerHeight}rs();onresize=rs;
