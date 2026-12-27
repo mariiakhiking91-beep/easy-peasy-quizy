@@ -1,0 +1,64 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Новогодний квиз</title><style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:system-ui,sans-serif;color:#fff;background:radial-gradient(circle at top,#1b3a6b,#0a1630 70%);overflow-x:hidden}
+#snow{position:fixed;inset:0;pointer-events:none;z-index:0}
+main{position:relative;z-index:1;max-width:640px;margin:0 auto;padding:20px}
+h1{text-align:center;font-size:2rem;margin:10px 0}
+.card{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:18px;padding:18px;margin:14px 0;backdrop-filter:blur(6px)}
+input,textarea{width:100%;padding:12px;border-radius:12px;border:0;font-size:1rem;margin:6px 0;font-family:inherit}
+textarea{min-height:160px}
+button{background:linear-gradient(135deg,#e63946,#b5121b);color:#fff;border:0;border-radius:12px;padding:12px 18px;font-size:1rem;cursor:pointer;margin:4px 4px 4px 0}
+button.g{background:linear-gradient(135deg,#2a9d4a,#176b2e)}button.s{background:#ffffff33}
+.code{font-size:3rem;letter-spacing:.2em;text-align:center;color:#ffd166;font-weight:700}
+.q{font-size:1.4rem;margin:8px 0}.ans{color:#ffd166}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #ffffff22}
+small{opacity:.75}
+</style></head><body><canvas id="snow"></canvas><main><h1>🎄 Новогодний квиз ❄️</h1><div id="app"></div></main>
+<script>
+const app=document.getElementById('app');let es=null,ctx=null;
+const E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const post=(u,b)=>fetch(u,{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());
+function home(){
+ const c=new URLSearchParams(location.search).get('c')||'';
+ app.innerHTML=`<div class="card"><h3>🎅 Я игрок</h3><input id="c" placeholder="Код комнаты" inputmode="numeric" value="${E(c)}"><input id="n" placeholder="Твоё имя"><button onclick="join()">Играть</button></div>
+ <div class="card"><h3>🎁 Я ведущий</h3><button class="g" onclick="setup()">Создать квиз</button></div>
+ <button class="s" onclick="invites()">🎟 Мои приглашения</button>`}
+function gate(){app.innerHTML=`<div class="card"><h3>🎟 Вход по приглашению</h3><input id="ic" placeholder="Код приглашения"><button onclick="enter()">Войти</button></div>`}
+async function enter(){const r=await post('/api/enter',{code:ic.value});if(!r.ok)return alert('Код неверный или уже использован');boot()}
+async function invites(){const r=await fetch('/api/me').then(r=>r.json());
+ app.innerHTML=`<div class="card"><h3>🎟 Мои приглашения</h3><small>Каждый код работает один раз</small>${r.invites.map(i=>`<div class="row"><b>${i.code}</b><span>${i.used?'использован':'свободен'}</span></div>`).join('')}<button class="s" onclick="home()">Назад</button></div>`}
+async function join(){const code=c.value.trim(),name=n.value.trim();const r=await post('/api/join',{code,name});if(!r.pid)return alert('Не получилось: проверь код и имя');
+ ctx={role:'player',code,pid:r.pid};localStorage.q=JSON.stringify(ctx);connect()}
+function setup(){app.innerHTML=`<div class="card"><h3>Вопросы</h3><small>Один вопрос на строку: вопрос | правильный ответ</small>
+<textarea id="t">Какой фрукт традиционно кладут на новогодний стол в Бразилии? | Виноград
+Как зовут внучку Деда Мороза? | Снегурочка
+В каком году был первый «Голубой огонёк»? | 1962</textarea><button class="g" onclick="create()">Создать комнату</button></div>`}
+async function create(){const questions=t.value.split('\n').map(l=>l.split('|')).filter(p=>p[0].trim()).map(p=>({q:p[0].trim(),a:(p[1]||'').trim()}));
+ const r=await post('/api/create',{questions});if(!r.code)return alert('Добавь хотя бы один вопрос');ctx={role:'host',code:r.code,token:r.token};localStorage.q=JSON.stringify(ctx);connect()}
+function connect(){if(es)es.close();const p=new URLSearchParams({code:ctx.code,role:ctx.role,pid:ctx.pid||'',token:ctx.token||''});
+ es=new EventSource('/api/events?'+p);es.onmessage=e=>render(JSON.parse(e.data));es.onerror=()=>{if(es.readyState===2){localStorage.removeItem('q');home()}}}
+const act=(action,pid)=>post('/api/host',{code:ctx.code,token:ctx.token,action,pid});
+const brd=b=>(b||[]).map((p,i)=>`<div class="row"><span>${['🥇','🥈','🥉'][i]||i+1+'.'} ${E(p.name)}</span><b>${p.score}</b></div>`).join('');
+function render(s){if(ctx.role==='host')return renderHost(s);
+ if(s.phase==='gone'){localStorage.removeItem('q');return home()}
+ let h=`<div class="card"><small>${E(s.name)} · очки: ${s.score}</small>`;
+ if(s.phase==='lobby')h+=`<div class="q">Ждём начала… 🎁</div>`;
+ else if(s.phase==='question')h+=`<small>Вопрос ${s.idx+1} из ${s.total}</small><div class="q">${E(s.q)}</div><input id="a" placeholder="Твой ответ" value="${E(s.mine)}"><button onclick="send()">Отправить</button>${s.mine!=null?'<div>✅ Ответ принят</div>':''}`;
+ else if(s.phase==='reveal')h+=`<div class="q">${E(s.q)}</div><div class="ans">Ответ: ${E(s.a)}</div><div>${s.ok?'🎉 Засчитано!':'❄️ Не засчитано'}</div>${brd(s.board)}`;
+ else h+=`<div class="q">🏆 Итоги</div>${brd(s.board)}`;
+ app.innerHTML=h+'</div>'}
+async function send(){await post('/api/answer',{code:ctx.code,pid:ctx.pid,text:a.value})}
+function renderHost(s){
+ let h=`<div class="card"><small>Код комнаты — игроки заходят на ${E(location.origin)}</small><div class="code">${E(s.code)}</div><small>Игроков: ${s.count}</small></div><div class="card">`;
+ if(s.phase==='lobby')h+=`${s.players.map(p=>`<div class="row">${E(p.name)}</div>`).join('')||'<small>Пока никого</small>'}<button class="g" onclick="act('next')">Начать</button>`;
+ else if(s.phase==='end')h+=`<div class="q">🏆 Итоги</div>${brd(s.board)}`;
+ else{h+=`<small>Вопрос ${s.idx+1} из ${s.total}</small><div class="q">${E(s.q)}</div><div class="ans">Правильный ответ (видишь только ты): ${E(s.a)}</div>`;
+  h+=s.players.map(p=>`<div class="row"><span>${E(p.name)}: ${p.answer==null?'<small>ждём…</small>':'<b>'+E(p.answer)+'</b>'}</span><button class="${p.ok?'g':'s'}" onclick="act('mark','${p.id}')">${p.ok?'✓':'+1'}</button></div>`).join('');
+  h+=s.phase==='question'?`<button onclick="act('reveal')">Показать ответ всем</button>`:`<button class="g" onclick="act('next')">${s.idx+1>=s.total?'Итоги':'Следующий'}</button>`}
+ app.innerHTML=h+'</div>'}
+async function boot(){const r=await fetch('/api/me');if(r.status===401)return gate();try{ctx=JSON.parse(localStorage.q||'null')}catch{}ctx?connect():home()}
+boot();
+const cv=document.getElementById('snow'),g=cv.getContext('2d');let f=[];
+function rs(){cv.width=innerWidth;cv.height=innerHeight}rs();onresize=rs;
+for(let i=0;i<90;i++)f.push({x:Math.random()*innerWidth,y:Math.random()*innerHeight,r:1+Math.random()*3,v:.4+Math.random()*1.2});
+(function t(){g.clearRect(0,0,cv.width,cv.height);g.fillStyle='#fff';for(const p of f){p.y+=p.v;p.x+=Math.sin(p.y/40)*.5;if(p.y>cv.height){p.y=-5;p.x=Math.random()*cv.width}g.beginPath();g.arc(p.x,p.y,p.r,0,7);g.fill()}requestAnimationFrame(t)})();
+</script></body></html>
