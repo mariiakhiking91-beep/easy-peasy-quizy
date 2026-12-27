@@ -7,20 +7,30 @@ const pool=process.env.DATABASE_URL?new Pool({connectionString:process.env.DATAB
 async function init(){
   if(pool){
     await pool.query('create table if not exists kv(k text primary key, v jsonb not null)');
+    await pool.query('create table if not exists images(id text primary key, mime text not null, data bytea not null)');
     const r=await pool.query("select v from kv where k='db'");
     if(r.rows[0])db=r.rows[0].v;
   }else{try{db=JSON.parse(fs.readFileSync(DATA,'utf8'))}catch{}}
   db.users=db.users||{};db.invites=db.invites||{};db.teams=db.teams||{};db.quizzes=db.quizzes||{};
 }
+const UP=path.join(__dirname,'uploads');
+async function putImg(mime,buf){const id=uid();
+  if(pool)await pool.query('insert into images(id,mime,data) values($1,$2,$3)',[id,mime,buf]);
+  else{fs.mkdirSync(UP,{recursive:true});fs.writeFileSync(path.join(UP,id+'.bin'),buf);fs.writeFileSync(path.join(UP,id+'.mime'),mime)}
+  return id}
+async function getImg(id){
+  if(!/^[a-f0-9]{10}$/.test(id))return null;
+  if(pool){const r=await pool.query('select mime,data from images where id=$1',[id]);return r.rows[0]||null}
+  try{return{mime:fs.readFileSync(path.join(UP,id+'.mime'),'utf8'),data:fs.readFileSync(path.join(UP,id+'.bin'))}}catch{return null}}
 let chain=Promise.resolve();
 function save(){
   const s=JSON.stringify(db);
   if(!pool){try{fs.writeFileSync(DATA,s)}catch{}return}
   chain=chain.then(()=>pool.query("insert into kv(k,v) values('db',$1) on conflict(k) do update set v=excluded.v",[s])).catch(e=>console.error('save error',e.message));
 }
+const uid=()=>crypto.randomBytes(5).toString('hex');
 const OWNER_KEY=process.env.OWNER_KEY||'';
 const PER=3;
-const uid=()=>crypto.randomBytes(5).toString('hex');
 function newUser(){const token=crypto.randomBytes(16).toString('hex');const codes=[];
   for(let i=0;i<PER;i++){const c=crypto.randomBytes(5).toString('hex').toUpperCase();db.invites[c]={used:false};codes.push(c)}
   db.users[token]={codes};save();return token}
@@ -42,7 +52,7 @@ function gview(token){
   const g={id:game.id,phase:game.phase,ri:game.ri,qi:game.qi,rounds:game.quiz.rounds.length,rname:rd.name,qname:game.quiz.name,nq:rd.questions.length};
   if(game.phase==='board'||game.phase==='final')g.board=boardRows();
   if(isOwner(token)){
-    g.qs=rd.questions.map(q=>({q:q.q,max:q.max,a:q.a}));
+    g.qs=rd.questions.map(q=>({q:q.q,max:q.max,a:q.a,img:q.img||null,aimg:q.aimg||null}));
     g.teams=game.teamIds.filter(id=>db.teams[id]).map(id=>({
       id,name:db.teams[id].name,size:db.teams[id].size,
       answers:rd.questions.map((q,i)=>(game.ans[id]||{})[K(game.ri,i)]??null),
@@ -53,7 +63,8 @@ function gview(token){
     if(!t||!game.teamIds.includes(t.id))g.out=true;
     else{
       g.team=t.name;
-      if(game.phase==='q'&&game.qi>=0){const q=rd.questions[game.qi];g.q=q.q;g.max=q.max;g.mine=(game.ans[t.id]||{})[K(game.ri,game.qi)]??null}
+      if(game.phase==='answers')g.review=rd.questions.map((q,i)=>({q:q.q,img:q.img||null,a:q.a,aimg:q.aimg||null,mine:(game.ans[t.id]||{})[K(game.ri,i)]??null}));
+      if(game.phase==='q'&&game.qi>=0){const q=rd.questions[game.qi];g.q=q.q;g.img=q.img||null;g.max=q.max;g.mine=(game.ans[t.id]||{})[K(game.ri,game.qi)]??null}
     }
   }
   return g;
@@ -66,7 +77,7 @@ function view(token){
   return v;
 }
 function pushAll(){for(const c of clients){try{c.res.write('data: '+JSON.stringify(view(c.token))+'\n\n')}catch{}}}
-function body(req){return new Promise(ok=>{let d='';req.on('data',c=>{d+=c;if(d.length>3e5)req.destroy()});req.on('end',()=>{try{ok(JSON.parse(d||'{}'))}catch{ok({})}})})}
+function body(req,lim=3e5){return new Promise(ok=>{let d='';req.on('data',c=>{d+=c;if(d.length>lim)req.destroy()});req.on('end',()=>{try{ok(JSON.parse(d||'{}'))}catch{ok({})}})})}
 const json=(res,o,s=200)=>{res.writeHead(s,{'Content-Type':'application/json'});res.end(JSON.stringify(o))};
 
 const server=http.createServer(async(req,res)=>{
@@ -88,13 +99,27 @@ const server=http.createServer(async(req,res)=>{
     const ka=setInterval(()=>res.write(': ka\n\n'),20000);
     req.on('close',()=>{clearInterval(ka);clients.delete(c)});return;
   }
+  if(req.method==='GET'&&u.pathname.startsWith('/img/')){
+    const im=await getImg(u.pathname.slice(5));if(!im)return json(res,{error:'nf'},404);
+    res.writeHead(200,{'Content-Type':im.mime,'Cache-Control':'private, max-age=31536000, immutable'});return res.end(im.data)}
   if(req.method!=='POST')return json(res,{error:'nf'},404);
-  const b=await body(req);const owner=isOwner(me);
+  const b=await body(req,u.pathname==='/api/upload'?2.5e6:3e5);const owner=isOwner(me);
   const bad=(m,s=400)=>json(res,{error:m},s);
   const done=(o={})=>{pushAll();return json(res,{ok:1,...o})};
-  if((u.pathname.startsWith('/api/quiz')||u.pathname.startsWith('/api/game'))&&!owner)return bad('Только для ведущего',403);
+  if((u.pathname.startsWith('/api/quiz')||u.pathname.startsWith('/api/game')||u.pathname==='/api/upload'||u.pathname==='/api/invite/new')&&!owner)return bad('Только для ведущего',403);
 
   switch(u.pathname){
+  case '/api/invite/new':{
+    const n=Math.min(50,Math.max(1,parseInt(b.n)||1));
+    for(let i=0;i<n;i++){const c=crypto.randomBytes(5).toString('hex').toUpperCase();db.invites[c]={used:false};db.users[me].codes.push(c)}
+    save();return json(res,{ok:1});
+  }
+  case '/api/upload':{
+    const m=/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(b.data||''));
+    if(!m)return bad('Нужна картинка JPG, PNG или WebP');
+    const buf=Buffer.from(m[2],'base64');if(buf.length>1.5e6)return bad('Картинка слишком большая');
+    return json(res,{ok:1,id:await putImg(m[1],buf)});
+  }
   case '/api/team/create':{
     if(owner)return bad('Ведущий не создаёт команду');
     if(game)return bad('Игра уже идёт');
@@ -120,7 +145,7 @@ const server=http.createServer(async(req,res)=>{
   case '/api/quiz/round':{
     const qz=db.quizzes[b.quizId];if(!qz)return bad('Квиз не найден');
     const name=String(b.name||'').trim().slice(0,60);
-    const qs=(Array.isArray(b.questions)?b.questions:[]).map(x=>({q:String(x.q||'').trim().slice(0,500),max:Math.min(1000,Math.max(1,parseInt(x.max)||1)),a:String(x.a||'').trim().slice(0,300)})).filter(x=>x.q);
+    const qs=(Array.isArray(b.questions)?b.questions:[]).map(x=>({q:String(x.q||'').trim().slice(0,500),max:Math.min(1000,Math.max(1,parseInt(x.max)||1)),a:String(x.a||'').trim().slice(0,300),img:/^[a-f0-9]{10}$/.test(x.img||'')?x.img:null,aimg:/^[a-f0-9]{10}$/.test(x.aimg||'')?x.aimg:null})).filter(x=>x.q);
     if(!name)return bad('Введите название раунда');
     if(!qs.length)return bad('Добавьте хотя бы один вопрос');
     if(Number.isInteger(b.idx)&&qz.rounds[b.idx])qz.rounds[b.idx]={name,questions:qs};
@@ -144,10 +169,11 @@ const server=http.createServer(async(req,res)=>{
     const rd=game.quiz.rounds[game.ri],a=b.action;
     if(a==='next'&&game.phase==='q'&&game.qi+1<rd.questions.length)game.qi++;
     else if(a==='endRound'&&game.phase==='q')game.phase='roundEnd';
-    else if(a==='showBoard'&&game.phase==='roundEnd')game.phase='board';
+    else if(a==='showAnswers'&&game.phase==='roundEnd')game.phase='answers';
+    else if(a==='showBoard'&&(game.phase==='roundEnd'||game.phase==='answers'))game.phase='board';
     else if(a==='nextRound'&&game.phase==='board'&&game.ri+1<game.quiz.rounds.length){game.ri++;game.qi=-1;game.phase='q'}
     else if(a==='finish'&&game.phase==='board'&&game.ri+1>=game.quiz.rounds.length)game.phase='final';
-    else if(a==='grade'&&(game.phase==='q'||game.phase==='roundEnd')){
+    else if(a==='grade'&&(game.phase==='q'||game.phase==='roundEnd'||game.phase==='answers')){
       const q=rd.questions[b.qi];if(!q||!game.teamIds.includes(b.teamId))return bad('Не найдено');
       const p=Math.min(q.max,Math.max(0,parseInt(b.pts)||0));
       (game.pts[b.teamId]=game.pts[b.teamId]||{})[K(game.ri,b.qi)]=p;
