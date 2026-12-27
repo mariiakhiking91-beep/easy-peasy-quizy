@@ -535,14 +535,14 @@ function animateSnowman(){
 
     } else if(smMode === 'medal'){
       // Радостные прыжки через весь экран из одного угла в другой
-      smState.medalTime += 0.08;
+      smState.medalTime += 0.04;
       const jumpPhase = smState.medalTime;
       const margin = 110;
       const minX = margin;
       const maxX = Math.max(margin + 200, smCv.width - margin);
 
       // Продвижение вперед прыжками
-      smState.x += smState.dir * 3.2;
+      smState.x += smState.dir * 1.6;
       if(smState.x >= maxX){ smState.dir = -1; smState.x = maxX; }
       if(smState.x <= minX){ smState.dir = 1; smState.x = minX; }
 
@@ -602,10 +602,20 @@ function animateSnowman(){
       drawCoalEye(smCtx, ex + 8, headY - 4, 3.2);
       drawCarrot(smCtx, ex + 4, headY + 3, 24, 6, smState.dir);
 
-      // Радостная открытая улыбка
-      for(let step = 0; step < 5; step++){
-        drawCoalEye(smCtx, ex - 5 + step * 3.5 * smState.dir, headY + 11 - Math.sin(step*0.75)*2.5, 1.8);
-      }
+      // Рот открыт: кричит «Ура!»
+      const mo = 0.65 + 0.35*Math.abs(Math.sin(jumpPhase*3));
+      smCtx.fillStyle = '#1a0a0a';
+      smCtx.beginPath();
+      smCtx.ellipse(ex + 2, headY + 13, 8, 4 + 7*mo, 0, 0, Math.PI*2);
+      smCtx.fill();
+      smCtx.fillStyle = '#f87171';
+      smCtx.beginPath();
+      smCtx.ellipse(ex + 2, headY + 13 + 3*mo, 5, 2.5*mo + 1, 0, 0, Math.PI*2);
+      smCtx.fill();
+      // Весёлые брови домиком
+      smCtx.strokeStyle = '#1c1917'; smCtx.lineWidth = 2.5; smCtx.lineCap = 'round';
+      smCtx.beginPath(); smCtx.moveTo(ex - 11, headY - 12); smCtx.lineTo(ex - 3, headY - 15); smCtx.stroke();
+      smCtx.beginPath(); smCtx.moveTo(ex + 6, headY - 15); smCtx.lineTo(ex + 14, headY - 12); smCtx.stroke();
 
       // Яркий праздничный румянец на щёчках
       smCtx.fillStyle = 'rgba(248, 113, 113, 0.45)';
