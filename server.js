@@ -30,12 +30,14 @@ function save(){
 }
 const uid=()=>crypto.randomBytes(5).toString('hex');
 const OWNER_KEY=process.env.OWNER_KEY||'';
+const DEMO_KEY=process.env.DEMO_KEY||'';
 const PER=3;
 function newUser(){const token=crypto.randomBytes(16).toString('hex');const codes=[];
   for(let i=0;i<PER;i++){const c=crypto.randomBytes(5).toString('hex').toUpperCase();db.invites[c]={used:false};codes.push(c)}
   db.users[token]={codes};save();return token}
 function authed(req){const m=/(?:^|; )auth=([a-f0-9]+)/.exec(req.headers.cookie||'');return m&&db.users[m[1]]?m[1]:null}
 const isOwner=t=>!!t&&db.owner===t;
+const isDemo=t=>!!t&&db.demo===t;
 const myTeam=t=>{for(const [id,x] of Object.entries(db.teams))if(x.by===t)return{id,...x};return null};
 const K=(r,q)=>r+'-'+q;
 let game=null;
@@ -58,6 +60,9 @@ function gview(token){
       answers:rd.questions.map((q,i)=>(game.ans[id]||{})[K(game.ri,i)]??null),
       pts:rd.questions.map((q,i)=>(game.pts[id]||{})[K(game.ri,i)]??null),
       total:tot(id),roundPts:tot(id,game.ri+1)-tot(id,game.ri)}));
+  }else if(isDemo(token)){
+    if(game.phase==='q'&&game.qi>=0){const q=rd.questions[game.qi];g.q=q.q;g.img=q.img||null;g.max=q.max}
+    if(game.phase==='answers')g.review=rd.questions.map(q=>({q:q.q,img:q.img||null,a:q.a,aimg:q.aimg||null}));
   }else{
     const t=myTeam(token);
     if(!t||!game.teamIds.includes(t.id))g.out=true;
@@ -71,9 +76,9 @@ function gview(token){
 }
 function view(token){
   const o=isOwner(token);
-  const v={role:o?'owner':'player',teams:Object.entries(db.teams).map(([id,t])=>({id,name:t.name,size:t.size})),game:gview(token)};
+  const v={role:o?'owner':isDemo(token)?'demo':'player',teams:Object.entries(db.teams).map(([id,t])=>({id,name:t.name,size:t.size})),game:gview(token)};
   if(o)v.quizzes=Object.entries(db.quizzes).map(([id,q])=>({id,name:q.name,total:q.total,rounds:q.rounds,ready:q.rounds.length===q.total&&q.rounds.every(r=>r.questions.length>0)}));
-  else{const t=myTeam(token);v.team=t?{id:t.id,name:t.name,size:t.size}:null}
+  else if(!isDemo(token)){const t=myTeam(token);v.team=t?{id:t.id,name:t.name,size:t.size}:null}
   return v;
 }
 function pushAll(){for(const c of clients){try{c.res.write('data: '+JSON.stringify(view(c.token))+'\n\n')}catch{}}}
@@ -86,6 +91,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='POST'&&u.pathname==='/api/enter'){
     const b=await body(req);const code=String(b.code||'').trim();let token;
     if(OWNER_KEY&&code===OWNER_KEY){if(!(db.owner&&db.users[db.owner])){db.owner=newUser();save()}token=db.owner}
+    else if(DEMO_KEY&&code===DEMO_KEY){if(!(db.demo&&db.users[db.demo])){db.demo=crypto.randomBytes(16).toString('hex');db.users[db.demo]={codes:[]};save()}token=db.demo}
     else{const inv=db.invites[code.toUpperCase()];if(!inv||inv.used)return json(res,{error:'bad'},403);inv.used=true;token=newUser()}
     res.writeHead(200,{'Content-Type':'application/json','Set-Cookie':'auth='+token+'; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax'});
     return res.end('{"ok":1}');
@@ -121,7 +127,7 @@ const server=http.createServer(async(req,res)=>{
     return json(res,{ok:1,id:await putImg(m[1],buf)});
   }
   case '/api/team/create':{
-    if(owner)return bad('Ведущий не создаёт команду');
+    if(owner||isDemo(me))return bad('Эта роль не создаёт команду');
     if(game)return bad('Игра уже идёт');
     if(myTeam(me))return bad('У вас уже есть команда');
     const name=String(b.name||'').trim().slice(0,30),size=parseInt(b.size);
