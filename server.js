@@ -51,17 +51,17 @@ function boardRows(){
 function gview(token){
   if(!game)return null;
   const rd=game.quiz.rounds[game.ri];
-  const g={id:game.id,phase:game.phase,ri:game.ri,qi:game.qi,rounds:game.quiz.rounds.length,rname:rd.name,qname:game.quiz.name,nq:rd.questions.length};
+  const g={id:game.id,phase:game.phase,ri:game.ri,qi:game.qi,rounds:game.quiz.rounds.length,rname:rd.name,rnote:rd.note||'',qname:game.quiz.name,nq:rd.questions.length};
   if(game.phase==='board'||game.phase==='final')g.board=boardRows();
   if(isOwner(token)){
-    g.qs=rd.questions.map(q=>({q:q.q,max:q.max,a:q.a,img:q.img||null,aimg:q.aimg||null}));
+    g.qs=rd.questions.map(q=>({q:q.q,max:q.max,a:q.a,opts:q.opts||[],img:q.img||null,aimg:q.aimg||null}));
     g.teams=game.teamIds.filter(id=>db.teams[id]).map(id=>({
       id,name:db.teams[id].name,size:db.teams[id].size,
       answers:rd.questions.map((q,i)=>(game.ans[id]||{})[K(game.ri,i)]??null),
       pts:rd.questions.map((q,i)=>(game.pts[id]||{})[K(game.ri,i)]??null),
       total:tot(id),roundPts:tot(id,game.ri+1)-tot(id,game.ri)}));
   }else if(isDemo(token)){
-    if(game.phase==='q'&&game.qi>=0){const q=rd.questions[game.qi];g.q=q.q;g.img=q.img||null;g.max=q.max}
+    if(game.phase==='q'&&game.qi>=0){const q=rd.questions[game.qi];g.q=q.q;g.opts=q.opts||[];g.img=q.img||null;g.max=q.max}
     if(game.phase==='answers')g.review=rd.questions.map(q=>({q:q.q,img:q.img||null,a:q.a,aimg:q.aimg||null}));
   }else{
     const t=myTeam(token);
@@ -69,7 +69,7 @@ function gview(token){
     else{
       g.team=t.name;
       if(game.phase==='answers')g.review=rd.questions.map((q,i)=>({q:q.q,img:q.img||null,a:q.a,aimg:q.aimg||null,mine:(game.ans[t.id]||{})[K(game.ri,i)]??null}));
-      if(game.phase==='q'&&game.qi>=0){const q=rd.questions[game.qi];g.q=q.q;g.img=q.img||null;g.max=q.max;g.mine=(game.ans[t.id]||{})[K(game.ri,game.qi)]??null}
+      if(game.phase==='q'&&game.qi>=0){const q=rd.questions[game.qi];g.q=q.q;g.opts=q.opts||[];g.img=q.img||null;g.max=q.max;g.mine=(game.ans[t.id]||{})[K(game.ri,game.qi)]??null}
     }
   }
   return g;
@@ -150,15 +150,22 @@ const server=http.createServer(async(req,res)=>{
     if(!name||!(n>=1&&n<=20))return bad('Введите название квиза и число раундов (1–20)');
     const id=uid();db.quizzes[id]={name,total:n,rounds:[]};save();return done({id});
   }
+  case '/api/quiz/rename':{
+    const qz=db.quizzes[b.quizId];if(!qz)return bad('Квиз не найден');
+    const name=String(b.name||'').trim().slice(0,60);if(!name)return bad('Введите название квиза');
+    qz.name=name;save();return done();
+  }
   case '/api/quiz/delete':{delete db.quizzes[b.quizId];save();return done()}
   case '/api/quiz/round':{
     const qz=db.quizzes[b.quizId];if(!qz)return bad('Квиз не найден');
     const name=String(b.name||'').trim().slice(0,60);
-    const qs=(Array.isArray(b.questions)?b.questions:[]).map(x=>({q:String(x.q||'').trim().slice(0,500),max:Math.min(1000,Math.max(1,parseInt(x.max)||1)),a:String(x.a||'').trim().slice(0,300),img:/^[a-f0-9]{10}$/.test(x.img||'')?x.img:null,aimg:/^[a-f0-9]{10}$/.test(x.aimg||'')?x.aimg:null})).filter(x=>x.q);
+    const qs=(Array.isArray(b.questions)?b.questions:[]).map(x=>({q:String(x.q||'').trim().slice(0,500),max:Math.min(1000,Math.max(1,parseInt(x.max)||1)),a:String(x.a||'').trim().slice(0,500),opts:Array.isArray(x.opts)?x.opts.map(v=>String(v||'').trim().slice(0,200)).slice(0,6):[],c:parseInt(x.c)||0,img:/^[a-f0-9]{10}$/.test(x.img||'')?x.img:null,aimg:/^[a-f0-9]{10}$/.test(x.aimg||'')?x.aimg:null})).filter(x=>x.q);
+    for(const x of qs){if(x.opts.length){x.opts=x.opts.filter(Boolean);if(x.opts.length<2)return bad('В вопросе с вариантами нужно минимум 2 варианта');if(x.c<0||x.c>=x.opts.length)x.c=0;x.a='ABCDEF'[x.c]+') '+x.opts[x.c]}else delete x.c}
+    const note=String(b.note||'').trim().slice(0,300);
     if(!name)return bad('Введите название раунда');
     if(!qs.length)return bad('Добавьте хотя бы один вопрос');
-    if(Number.isInteger(b.idx)&&qz.rounds[b.idx])qz.rounds[b.idx]={name,questions:qs};
-    else{if(qz.rounds.length>=qz.total)return bad('Все раунды уже созданы');qz.rounds.push({name,questions:qs})}
+    if(Number.isInteger(b.idx)&&qz.rounds[b.idx])qz.rounds[b.idx]={name,note,questions:qs};
+    else{if(qz.rounds.length>=qz.total)return bad('Все раунды уже созданы');qz.rounds.push({name,note,questions:qs})}
     save();return done();
   }
   case '/api/quiz/round/delete':{
@@ -193,7 +200,10 @@ const server=http.createServer(async(req,res)=>{
   case '/api/answer':{
     const t=myTeam(me);
     if(owner||!t||!game||!game.teamIds.includes(t.id)||game.phase!=='q'||game.qi<0)return bad('Сейчас отвечать нельзя');
-    (game.ans[t.id]=game.ans[t.id]||{})[K(game.ri,game.qi)]=String(b.text||'').slice(0,300);
+    const cq=game.quiz.rounds[game.ri].questions[game.qi];let txt;
+    if(cq.opts&&cq.opts.length){const j=parseInt(b.choice);if(!(j>=0&&j<cq.opts.length))return bad('Выберите вариант');txt='ABCDEF'[j]+') '+cq.opts[j]}
+    else txt=String(b.text||'').slice(0,300);
+    (game.ans[t.id]=game.ans[t.id]||{})[K(game.ri,game.qi)]=txt;
     return done();
   }
   }

@@ -91,25 +91,27 @@ function newQuizView(){app.innerHTML=`<div class="card"><h3>Новый квиз<
 async function mkQuiz(){const r=await post('/api/quiz/create',{name:ui.name,rounds:ui.n});if(fail(r))return;go({v:'quiz',id:r.id})}
 function quizView(){
  const q=S.quizzes.find(x=>x.id===ui.id);if(!q)return go({v:'menu'});
- app.innerHTML=`<div class="card"><h3>${E(q.name)}</h3><small>Раундов создано: ${q.rounds.length} из ${q.total}</small>
- ${q.rounds.map((r,i)=>`<div class="row"><span>${i+1}. ${E(r.name)} <small>(${r.questions.length} вопр.)</small></span><span><button class="s" onclick="editRound(${i})"></button><button class="s" onclick="delRound(${i})">✕</button></span></div>`).join('')}
- <button class="g" ${q.rounds.length>=q.total?'disabled':''} onclick="go({v:'round',id:'${q.id}',idx:null,d:{created:false,name:'',questions:[]}})">Создать раунд</button>
+ app.innerHTML=`<div class="card"><h3>${E(q.name)}</h3><small>Название квиза:</small><input id="qrn" value="${E(q.name)}"><button class="s" onclick="renQuiz('${q.id}')">Сохранить название</button><br><small>Раундов создано: ${q.rounds.length} из ${q.total}</small>
+ ${q.rounds.map((r,i)=>`<div class="row"><span>${i+1}. ${E(r.name)} <small>(${r.questions.length} вопр.)</small></span><span><button class="s" onclick="editRound(${i})">Изменить</button><button class="s" onclick="delRound(${i})">✕</button></span></div>`).join('')}
+ <button class="g" ${q.rounds.length>=q.total?'disabled':''} onclick="go({v:'round',id:'${q.id}',idx:null,d:{created:false,name:'',note:'',questions:[]}})">Создать раунд</button>
  <button class="s" onclick="go({v:'menu'})">В главное меню</button><button class="s" onclick="delQuiz('${q.id}')">Удалить квиз</button></div>`}
-function editRound(i){const q=S.quizzes.find(x=>x.id===ui.id),r=q.rounds[i];go({v:'round',id:ui.id,idx:i,d:{created:true,name:r.name,questions:JSON.parse(JSON.stringify(r.questions))}})}
+function editRound(i){const q=S.quizzes.find(x=>x.id===ui.id),r=q.rounds[i];go({v:'round',id:ui.id,idx:i,d:{created:true,name:r.name,note:r.note||'',questions:JSON.parse(JSON.stringify(r.questions)).map(x=>({...x,opts:x.opts||[],c:x.c||0}))}})}
+async function renQuiz(id){fail(await post('/api/quiz/rename',{quizId:id,name:document.getElementById('qrn').value}))}
+function rmOpt(i,j){const q=ui.d.questions[i];q.opts.splice(j,1);if(q.c===j)q.c=0;else if(q.c>j)q.c--;render(true)}
 async function delRound(i){if(confirm('Удалить раунд?'))fail(await post('/api/quiz/round/delete',{quizId:ui.id,idx:i}))}
 async function delQuiz(id){if(confirm('Удалить квиз?')){fail(await post('/api/quiz/delete',{quizId:id}));go({v:'menu'})}}
 function roundView(){
  const d=ui.d;
- if(!d.created){app.innerHTML=`<div class="card"><h3>Новый раунд</h3><input placeholder="Название раунда" value="${E(d.name)}" oninput="ui.d.name=this.value"><button class="g" onclick="mkRound()">Создать</button><button class="s" onclick="go({v:'quiz',id:ui.id})">← Назад</button></div>`;return}
- app.innerHTML=`<div class="card"><h3>Раунд: ${E(d.name)}</h3>${d.questions.map((q,i)=>`<div class="qb"><b>Вопрос ${i+1}</b> <button class="s" onclick="ui.d.questions.splice(${i},1);render(true)">✕</button>
+ if(!d.created){app.innerHTML=`<div class="card"><h3>Новый раунд</h3><input placeholder="Название раунда" value="${E(d.name)}" oninput="ui.d.name=this.value"><input placeholder="Комментарий под названием (например: за каждый ответ 2 балла)" value="${E(d.note)}" oninput="ui.d.note=this.value"><button class="g" onclick="mkRound()">Создать</button><button class="s" onclick="go({v:'quiz',id:ui.id})">← Назад</button></div>`;return}
+ app.innerHTML=`<div class="card"><h3>Раунд</h3><small>Название раунда:</small><input value="${E(d.name)}" oninput="ui.d.name=this.value"><small>Комментарий под названием:</small><input placeholder="Например: максимум 10 баллов за раунд" value="${E(d.note)}" oninput="ui.d.note=this.value">${d.questions.map((q,i)=>`<div class="qb"><b>Вопрос ${i+1}</b> <button class="s" onclick="ui.d.questions.splice(${i},1);render(true)">✕</button>
  <input placeholder="Вопрос" value="${E(q.q)}" oninput="ui.d.questions[${i}].q=this.value">
  <input type="number" min="1" placeholder="Максимум баллов" value="${E(q.max)}" oninput="ui.d.questions[${i}].max=this.value">
- <input placeholder="Правильный ответ" value="${E(q.a)}" oninput="ui.d.questions[${i}].a=this.value">
+ ${(q.opts&&q.opts.length)?`<small>Варианты ответа (отметьте правильный):</small>${q.opts.map((v,j)=>`<div class=\"row\"><label style=\"white-space:nowrap\"><input type=\"radio\" name=\"c${i}\" ${q.c===j?'checked':''} onchange=\"ui.d.questions[${i}].c=${j}\"> ${'ABCDEF'[j]}</label><input placeholder=\"Вариант ${'ABCDEF'[j]}\" value=\"${E(v)}\" oninput=\"ui.d.questions[${i}].opts[${j}]=this.value\">${q.opts.length>2?`<button class=\"s\" onclick=\"rmOpt(${i},${j})\">✕</button>`:''}</div>`).join('')}${q.opts.length<6?`<button class=\"s\" onclick=\"ui.d.questions[${i}].opts.push('');render(true)\">Добавить вариант</button>`:''}<button class=\"s\" onclick=\"ui.d.questions[${i}].opts=[];render(true)\">Сделать вопросом со свободным ответом</button>`:`<input placeholder=\"Правильный ответ\" value=\"${E(q.a)}\" oninput=\"ui.d.questions[${i}].a=this.value\"><button class=\"s\" onclick=\"ui.d.questions[${i}].opts=['','','',''];ui.d.questions[${i}].c=0;render(true)\">Сделать вопросом с вариантами A, B, C, D</button>`}
  ${imgTag(q.img)}<small>Картинка (необязательно):</small><input type="file" accept="image/*" onchange="pickImg(${i},this)">${q.img?`<button class="s" onclick="ui.d.questions[${i}].img=null;render(true)">Убрать картинку</button>`:''}<br><small>Картинка к ответу (покажется вместе с ответом):</small>${imgTag(q.aimg)}<input type="file" accept="image/*" onchange="pickImg(${i},this,'aimg')">${q.aimg?`<button class="s" onclick="ui.d.questions[${i}].aimg=null;render(true)">Убрать картинку ответа</button>`:''}</div>`).join('')}
- <button onclick="ui.d.questions.push({q:'',max:1,a:'',img:null,aimg:null});render(true)">Добавить вопрос</button>
+ <button onclick="ui.d.questions.push({q:'',max:1,a:'',opts:[],c:0,img:null,aimg:null});render(true)">Добавить вопрос</button>
  <button class="g" onclick="saveRound()">Сохранить раунд</button><button class="s" onclick="go({v:'quiz',id:ui.id})">← Назад</button></div>`}
 function mkRound(){if(!ui.d.name.trim())return alert('Введите название раунда');ui.d.created=true;render(true)}
-async function saveRound(){const r=await post('/api/quiz/round',{quizId:ui.id,idx:ui.idx,name:ui.d.name,questions:ui.d.questions});if(fail(r))return;go({v:'quiz',id:ui.id})}
+async function saveRound(){const r=await post('/api/quiz/round',{quizId:ui.id,idx:ui.idx,name:ui.d.name,note:ui.d.note,questions:ui.d.questions});if(fail(r))return;go({v:'quiz',id:ui.id})}
 function pickView(){app.innerHTML=`<div class="card"><h3>Выберите квиз</h3><small>Играют все команды: ${S.teams.length}</small>${S.quizzes.map(q=>`<div class="row"><span>${E(q.name)} <small>${q.ready?'':'(не готов: '+q.rounds.length+'/'+q.total+' раундов)'}</small></span><button class="g" ${q.ready?'':'disabled'} onclick="startGame('${q.id}')">Начать</button></div>`).join('')||'<small>Сначала создайте квиз</small>'}<button class="s" onclick="go({v:'menu'})">← Назад</button></div>`}
 async function startGame(id){fail(await post('/api/game/start',{quizId:id}))}
 
@@ -127,7 +129,7 @@ function hostGame(){
  else if(g.phase==='board')btn=g.ri+1<g.rounds?`<button class="g" onclick="gact('nextRound')">Следующий раунд</button>`:`<button class="g" onclick="gact('finish')">Завершить игру</button>`;
  else btn=`<button onclick="closeGame()">Закрыть игру</button>`;
  let h=`<div class="card"><small>${E(g.qname)} · Раунд ${g.ri+1} из ${g.rounds}: ${E(g.rname)} · ${status}</small>`;
- if(cur)h+=`<div class="q">${g.qi+1}. ${E(cur.q)}</div>${imgTag(cur.img)}<div class="ans">Правильный ответ: ${E(cur.a)} · до ${cur.max} б.</div>${imgTag(cur.aimg)}<div>${g.teams.map(t=>`<span class="chip">${t.answers[g.qi]!=null?'✓':'…'} ${E(t.name)}</span>`).join('')}</div>`;
+ if(cur)h+=`<div class="q">${g.qi+1}. ${E(cur.q)}</div>${imgTag(cur.img)}${(cur.opts||[]).map((o,j)=>`<div>${'ABCDEF'[j]}) ${E(o)}</div>`).join('')}<div class="ans">Правильный ответ: ${E(cur.a)} · до ${cur.max} б.</div>${imgTag(cur.aimg)}<div>${g.teams.map(t=>`<span class="chip">${t.answers[g.qi]!=null?'✓':'…'} ${E(t.name)}</span>`).join('')}</div>`;
  else if(g.phase==='q')h+=`<div class="q">Команд в игре: ${g.teams.length}</div><div>${g.teams.map(t=>`<span class="chip">${E(t.name)} (${t.size})</span>`).join('')}</div>`;
  h+=`<div style="margin-top:8px">${btn}</div></div>`;
  if(g.board)h+=`<div class="card"><h3>Турнирная таблица</h3>${boardHTML(g.board,g.id+'-'+g.ri+'-'+g.phase)}</div>`;
@@ -147,10 +149,10 @@ function demoView(){
  if(g.phase==='q'){
   setSnowmanMode('none');
   if(g.qi<0){
-   app.innerHTML=`<div class="demo-stage"><div class="demo-card"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1} из ${g.rounds}</div><div class="demo-title">${E(g.rname)}</div><div class="demo-sub">Ведущий скоро включит первый вопрос</div></div></div>`;
+   app.innerHTML=`<div class="demo-stage"><div class="demo-card"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1} из ${g.rounds}</div><div class="demo-title">${E(g.rname)}</div>${g.rnote?`<div class="demo-sub" style="color:#fff">${E(g.rnote)}</div>`:''}<div class="demo-sub">Ведущий скоро включит первый вопрос</div></div></div>`;
    return;
   }
-  app.innerHTML=`<div class="demo-stage"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1}: ${E(g.rname)} · Вопрос ${g.qi+1} из ${g.nq}</div>${g.img?`<img src="/img/${g.img}" class="demo-img">`:''}<div class="demo-q">${E(g.q)}</div><div class="demo-sub">Максимум баллов: ${g.max}</div></div>`;
+  app.innerHTML=`<div class="demo-stage"><div class="demo-meta">${E(g.qname)} · Раунд ${g.ri+1}: ${E(g.rname)} · Вопрос ${g.qi+1} из ${g.nq}</div>${g.img?`<img src="/img/${g.img}" class="demo-img">`:''}<div class="demo-q">${E(g.q)}</div>${g.opts&&g.opts.length?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:22px auto;max-width:900px;font-size:1.5rem;text-align:left">${g.opts.map((o,j)=>`<div class="qb" style="padding:14px 18px;margin:0"><b style="color:#ffd166">${'ABCDEF'[j]}</b> ${E(o)}</div>`).join('')}</div>`:''}<div class="demo-sub">Максимум баллов: ${g.max}</div></div>`;
   return;
  }
  if(g.phase==='roundEnd'){
@@ -180,15 +182,16 @@ function gamePlayer(){
  if(g.out)h+=`<div class="q">Ваша команда не участвует в этой игре</div>`;
  else if(g.phase==='q'){
   h+=`<div class="tname">Команда «${E(g.team)}»</div><small>Раунд ${g.ri+1}: ${E(g.rname)}</small>`;
-  if(g.qi<0)h+=`<div class="q">Ждём первый вопрос… </div>`;
+  if(g.qi<0)h+=`${g.rnote?`<div class="q">${E(g.rnote)}</div>`:''}<div class="q">Ждём первый вопрос…</div>`;
   else{const key=g.id+g.ri+'-'+g.qi;if(ansKey!==key){ansKey=key;myAns=null}
-   h+=`<div class="q">${g.qi+1}. ${E(g.q)}</div>${imgTag(g.img)}<small>Максимум баллов: ${g.max}</small><textarea placeholder="Ответ команды" oninput="myAns=this.value">${E(myAns!==null?myAns:(g.mine??''))}</textarea><button class="g" onclick="sendAns()">Отправить ответ</button>${g.mine!=null?'<div>Ответ принят — можно изменить и отправить снова</div>':''}`}
+   h+=`<div class="q">${g.qi+1}. ${E(g.q)}</div>${imgTag(g.img)}<small>Максимум баллов: ${g.max}</small>${g.opts&&g.opts.length?g.opts.map((o,j)=>`<button class="${g.mine&&g.mine.startsWith('ABCDEF'[j]+') ')?'g':'s'}" style="display:block;width:100%;text-align:left;margin:8px 0" onclick="pickOpt(${j})">${'ABCDEF'[j]}) ${E(o)}</button>`).join('')+(g.mine!=null?'<div>Ответ принят — можно выбрать другой вариант</div>':''):`<textarea placeholder="Ответ команды" oninput="myAns=this.value">${E(myAns!==null?myAns:(g.mine??''))}</textarea><button class="g" onclick="sendAns()">Отправить ответ</button>${g.mine!=null?'<div>Ответ принят — можно изменить и отправить снова</div>':''}`}`}
  }
  else if(g.phase==='roundEnd')h+=`<div class="q">Раунд окончен </div><small>Ждём ответы…</small>`;
  else if(g.phase==='answers')h+=`<div class="q">Ответы раунда</div>`+g.review.map((r,i)=>`<div class="qb"><b>${i+1}. ${E(r.q)}</b>${imgTag(r.img)}<div class="ans">Ответ: ${E(r.a)}</div>${imgTag(r.aimg)}<small>Ваш ответ: ${r.mine==null?'—':E(r.mine)}</small></div>`).join('');
  else h+=`<div class="q">${g.phase==='final'?'Итоги игры':'Турнирная таблица'}</div>${boardHTML(g.board,g.id+'-'+g.ri+'-'+g.phase)}${g.phase==='final'?'<button class="s" onclick="logout()">Выйти</button>':''}`;
  app.innerHTML=h+'</div>'}
 async function logout(){await post('/api/logout');if(es)es.close();es=null;S=null;ui={v:'menu'};gate()}
+async function pickOpt(j){fail(await post('/api/answer',{choice:j}))}
 async function sendAns(){const t=document.querySelector('textarea').value;const r=await post('/api/answer',{text:t});if(!fail(r))myAns=null}
 
 try{}catch{}
