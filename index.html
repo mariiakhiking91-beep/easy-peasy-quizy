@@ -210,7 +210,7 @@ function setSnowmanMode(m){
   } else {
     smCv.style.display = 'block';
     if(smMode === 'medal'){
-      smState.x = smCv.width ? smCv.width * 0.16 : 140;
+      smState.dir = smState.x > (smCv.width ? smCv.width/2 : 400) ? -1 : 1;
       smState.medalTime = 0;
     }
   }
@@ -534,63 +534,88 @@ function animateSnowman(){
       smCtx.restore();
 
     } else if(smMode === 'medal'){
-      smState.medalTime += 0.04;
-      const bx = Math.min(Math.max(smState.x, 110), smCv.width * 0.22);
-      const by = groundY;
-      const breathe = Math.sin(smState.medalTime * 2) * 3;
+      // Радостные прыжки через весь экран из одного угла в другой
+      smState.medalTime += 0.08;
+      const jumpPhase = smState.medalTime;
+      const margin = 110;
+      const minX = margin;
+      const maxX = Math.max(margin + 200, smCv.width - margin);
 
+      // Продвижение вперед прыжками
+      smState.x += smState.dir * 3.2;
+      if(smState.x >= maxX){ smState.dir = -1; smState.x = maxX; }
+      if(smState.x <= minX){ smState.dir = 1; smState.x = minX; }
+
+      // Высокая параболическая дуга прыжка
+      const arc = Math.abs(Math.sin(jumpPhase));
+      const jumpY = arc * 58; // взлетает на 58px вверх
+      const squash = Math.cos(jumpPhase * 2) * 0.12; // сжатие при приземлении и вытягивание в полёте
+      const bx = smState.x;
+      const by = groundY;
+
+      // Тень: уменьшается и рассеивается, когда снеговик взлетает
       smCtx.save();
-      smCtx.fillStyle = 'rgba(10, 22, 48, 0.5)';
+      const shadowScale = Math.max(0.4, 1 - jumpY / 90);
+      smCtx.fillStyle = 'rgba(10, 22, 48, ' + (0.55 * shadowScale) + ')';
       smCtx.beginPath();
-      smCtx.ellipse(bx, by - 2, 48, 13, 0, 0, Math.PI*2);
+      smCtx.ellipse(bx, by - 2, 48 * shadowScale, 13 * shadowScale, 0, 0, Math.PI*2);
       smCtx.fill();
       smCtx.restore();
 
-      // Ножки на месте
-      drawSnowSphere(smCtx, bx - 14, by - 12, 13);
-      drawSnowSphere(smCtx, bx + 14, by - 12, 13);
+      // Маленькие круглые снежные ножки: поджимаются в прыжке от радости
+      const legTuck = jumpY * 0.22;
+      drawSnowSphere(smCtx, bx - 14, by - 12 - jumpY + legTuck, 13);
+      drawSnowSphere(smCtx, bx + 14, by - 12 - jumpY + legTuck, 13);
 
       smCtx.save();
-      smCtx.translate(bx, by - 10);
+      smCtx.translate(bx, by - 10 - jumpY);
+      // Наклон корпуса вперёд по направлению прыжка
+      const jumpTilt = (smState.dir * 0.12) + Math.sin(jumpPhase) * 0.06 * smState.dir;
+      smCtx.rotate(jumpTilt);
 
       // Нижний ком
-      drawSnowSphere(smCtx, 0, -38 + breathe*0.3, 44);
+      drawSnowSphere(smCtx, 0, -38, 44 * (1 - squash*0.3));
       // Средний ком
-      drawSnowSphere(smCtx, 0, -94 + breathe*0.6, 34);
-      drawCoalEye(smCtx, 0, -78 + breathe*0.6, 3.2);
+      drawSnowSphere(smCtx, 0, -94, 34 * (1 - squash*0.2));
+      drawCoalEye(smCtx, 0, -78, 3.2);
 
-      // Золотая медаль на шее
-      drawMedal(smCtx, 0, -100 + breathe*0.6, Math.sin(smState.medalTime*3)*2);
+      // Золотая медаль сияет и подскакивает на шее
+      const medalBounce = Math.sin(jumpPhase * 2) * 6;
+      drawMedal(smCtx, 0, -100 + medalBounce, 0);
 
-      // Черные веточки и зеленые варежки указывают на медаль
-      const wBounce = Math.sin(smState.medalTime*4)*3;
-      drawStickArm(smCtx, -28, -94 + breathe*0.6, -24, -100 + breathe*0.6 + wBounce, -1);
-      drawMitten(smCtx, -24, -100 + breathe*0.6 + wBounce, 14, 0.7);
+      // Ручки-веточки победно подняты ВВЕРХ от восторга, варежки машут
+      const cheerArm = Math.sin(jumpPhase * 3) * 8;
+      // Левая ручка вверх-наружу
+      drawStickArm(smCtx, -28, -94, -58, -138 + cheerArm, -1);
+      drawMitten(smCtx, -62, -142 + cheerArm, 14, -0.9);
+      // Правая ручка вверх-наружу
+      drawStickArm(smCtx, 28, -94, 58, -138 - cheerArm, 1);
+      drawMitten(smCtx, 62, -142 - cheerArm, 14, 0.9);
 
-      drawStickArm(smCtx, 28, -94 + breathe*0.6, 24, -100 + breathe*0.6 + wBounce, 1);
-      drawMitten(smCtx, 24, -100 + breathe*0.6 + wBounce, 14, -0.7);
-
-      // Голова
-      const headY = -142 + breathe;
+      // Голова с румянцем и счастливой улыбкой
+      const headY = -142;
       drawSnowSphere(smCtx, 0, headY, 27);
 
-      drawCoalEye(smCtx, -9, headY - 4, 3.2);
-      drawCoalEye(smCtx, 9, headY - 4, 3.2);
-      drawCarrot(smCtx, 0, headY + 3, 22, 6, 0.2);
+      // Глазки и морковка смотрят в сторону прыжка с задором
+      const ex = smState.dir * 8;
+      drawCoalEye(smCtx, ex - 6, headY - 4, 3.2);
+      drawCoalEye(smCtx, ex + 8, headY - 4, 3.2);
+      drawCarrot(smCtx, ex + 4, headY + 3, 24, 6, smState.dir);
 
-      for(let dx of [-10, -5, 0, 5, 10]){
-        drawCoalEye(smCtx, dx, headY + 12 - Math.abs(dx)*0.4, 1.8);
+      // Радостная открытая улыбка
+      for(let step = 0; step < 5; step++){
+        drawCoalEye(smCtx, ex - 5 + step * 3.5 * smState.dir, headY + 11 - Math.sin(step*0.75)*2.5, 1.8);
       }
 
-      // Румянец
-      smCtx.fillStyle = 'rgba(248, 113, 113, 0.35)';
+      // Яркий праздничный румянец на щёчках
+      smCtx.fillStyle = 'rgba(248, 113, 113, 0.45)';
       smCtx.beginPath();
-      smCtx.arc(-18, headY + 5, 6, 0, Math.PI*2);
-      smCtx.arc(18, headY + 5, 6, 0, Math.PI*2);
+      smCtx.arc(-18, headY + 4, 7, 0, Math.PI*2);
+      smCtx.arc(18, headY + 4, 7, 0, Math.PI*2);
       smCtx.fill();
 
-      // Красное ведро
-      drawBucket(smCtx, 0, headY - 23, 44, 33, 40, -0.05);
+      // Красное ведро набекрень от прыжков
+      drawBucket(smCtx, 0, headY - 23, 44, 33, 40, smState.dir * 0.16 + Math.sin(jumpPhase)*0.08);
 
       smCtx.restore();
     }
